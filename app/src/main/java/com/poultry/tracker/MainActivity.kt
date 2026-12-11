@@ -1,0 +1,498 @@
+package com.poultry.tracker
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+private val Amber = Color(0xFFF59E0B)
+private val Green = Color(0xFF16A34A)
+private val Red = Color(0xFFDC2626)
+private val Blue = Color(0xFF2563EB)
+private val Purple = Color(0xFF7C3AED)
+private val Orange = Color(0xFFEA580C)
+private val Brown = Color(0xFFB45309)
+
+private val AppColors = lightColorScheme(
+    primary = Brown, secondary = Green,
+    background = Color(0xFFFFFBF2), surface = Color.White,
+    primaryContainer = Color(0xFFFFEDD5)
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MaterialTheme(colorScheme = AppColors) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { HomeScreen() }
+            }
+        }
+    }
+}
+
+@Composable
+fun HomeScreen(vm: MainViewModel = viewModel()) {
+    val s by vm.state.collectAsState()
+    val cycle = s.cycle
+    var editing by remember { mutableStateOf<DayItem?>(null) }
+    var selling by remember { mutableStateOf(false) }
+    var starting by remember { mutableStateOf(false) }
+    var whDialog by remember { mutableStateOf<Warehouse?>(null) }   // id=0 → جديد
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("settings", 0) }
+    var unit by remember { mutableStateOf(FeedUnit.from(prefs.getString("feedUnit", null))) }
+    val setUnit: (FeedUnit) -> Unit = { unit = it; prefs.edit().putString("feedUnit", it.name).apply() }
+
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(pad),
+            contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item { WarehouseBar(s, onSelect = { vm.select(it); starting = false },
+                onAdd = { whDialog = Warehouse(name = "") }, onEdit = { whDialog = it }) }
+            if (s.warehouse == null) {
+                item { EmptyWarehouses { whDialog = Warehouse(name = "") } }
+            } else if (cycle == null || starting) {
+                item { StartCycleCard(onStart = { n, age, birds ->
+                    vm.startCycle(n, Dates.todayEpoch() - (age - 1), birds); starting = false
+                }, onCancel = if (cycle != null) ({ starting = false }) else null) }
+            } else {
+                item { Header(s, unit) }
+                item { UnitSelector(unit, setUnit) }
+                item {
+                    if (cycle.isActive) Button({ selling = true }, Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) {
+                        Icon(Icons.Rounded.Sell, null); Spacer(Modifier.width(8.dp)); Text("بيع الدجاج وإنهاء الدورة")
+                    } else Button({ starting = true }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
+                        Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("بدء تربية جديدة")
+                    }
+                }
+                items(s.items, key = { it.dayNumber }) { d ->
+                    DayCard(d, unit, isToday = cycle.isActive && d.dayNumber == cycle.age, onClick = { editing = d })
+                }
+            }
+        }
+    }
+
+    whDialog?.let { w ->
+        WarehouseDialog(w, canDelete = w.id != 0L, onDismiss = { whDialog = null },
+            onSave = { n -> if (w.id == 0L) vm.addWarehouse(n) else vm.renameWarehouse(w, n); whDialog = null },
+            onDelete = { vm.deleteWarehouse(w); whDialog = null })
+    }
+    if (editing != null && cycle != null) EditSheet(cycle, editing!!, unit, onDismiss = { editing = null },
+        onSave = { day, meds -> vm.saveDay(day, meds); editing = null })
+    if (selling && cycle != null) SellDialog(cycle, s.items.firstOrNull()?.birdsRemaining ?: 0,
+        onDismiss = { selling = false }, onSell = { c, a -> vm.sell(cycle, c, a); selling = false })
+}
+
+@Composable
+private fun WarehouseBar(s: UiState, onSelect: (Warehouse) -> Unit, onAdd: () -> Unit, onEdit: (Warehouse) -> Unit) =
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        s.warehouses.forEach { w ->
+            val sel = w.id == s.warehouse?.id
+            val age = s.activeAges[w.id]
+            Surface(
+                onClick = { if (sel) onEdit(w) else onSelect(w) },
+                shape = RoundedCornerShape(16.dp),
+                color = if (sel) Brown else Color.White,
+                shadowElevation = if (sel) 4.dp else 1.dp
+            ) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Warehouse, null, tint = if (sel) Color.White else Brown, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Column {
+                        Text(w.name, fontWeight = FontWeight.Bold, color = if (sel) Color.White else Color.Black)
+                        Text(if (age != null) "اليوم $age" else "فارغ", fontSize = 11.sp,
+                            color = if (sel) Color.White.copy(.85f) else Color.Gray)
+                    }
+                    if (sel) { Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.Edit, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
+                }
+            }
+        }
+        FilledTonalIconButton(onClick = onAdd) { Icon(Icons.Rounded.Add, "مستودع جديد") }
+    }
+
+@Composable
+private fun EmptyWarehouses(onAdd: () -> Unit) =
+    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Amber, Brown)), RoundedCornerShape(28.dp)).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(Icons.Rounded.Warehouse, null, tint = Color.White, modifier = Modifier.size(56.dp))
+        Text("أضف أول مستودع", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("لكل مستودع دوراته وإحصائياته الخاصة", color = Color.White.copy(.9f))
+        Button(onAdd, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Brown),
+            shape = RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.Add, null); Text(" مستودع جديد") }
+    }
+
+@Composable
+private fun WarehouseDialog(w: Warehouse, canDelete: Boolean, onDismiss: () -> Unit, onSave: (String) -> Unit, onDelete: () -> Unit) {
+    var name by remember { mutableStateOf(w.name) }
+    var confirm by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Warehouse, null, tint = Brown) },
+        title = { Text(if (canDelete) "تعديل المستودع" else "مستودع جديد") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Field("اسم المستودع", name, { name = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
+                if (canDelete) {
+                    if (!confirm) TextButton({ confirm = true }) {
+                        Icon(Icons.Rounded.Delete, null, tint = Red); Text(" حذف المستودع", color = Red)
+                    } else Button(onDelete, colors = ButtonDefaults.buttonColors(containerColor = Red)) {
+                        Icon(Icons.Rounded.Warning, null); Text(" تأكيد: حذف المستودع وكل بياناته")
+                    }
+                }
+            }
+        },
+        confirmButton = { Button({ if (name.isNotBlank()) onSave(name.trim()) }) { Text("حفظ") } },
+        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
+    )
+}
+
+@Composable
+private fun StartCycleCard(onStart: (String, Int, Int) -> Unit, onCancel: (() -> Unit)?) {
+    var name by remember { mutableStateOf("دورة ${Dates.format(Dates.todayEpoch())}") }
+    var age by remember { mutableStateOf("1") }
+    var birds by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Amber, Brown)), RoundedCornerShape(28.dp)).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(Icons.Rounded.EggAlt, null, tint = Color.White, modifier = Modifier.size(48.dp))
+        Text("بداية تربية جديدة", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("سجّل مرة واحدة فقط، وبعدها الأيام تتحرك تلقائياً حتى البيع", color = Color.White.copy(.9f))
+        Surface(shape = RoundedCornerShape(20.dp), color = Color.White) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Field("اسم الدورة", name, { name = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
+                Field("عدد الكتاكيت", birds, { birds = it }, Icons.Rounded.Pets, Modifier.fillMaxWidth())
+                Field("عمر الكتاكيت اليوم (1 = دخلت اليوم)", age, { age = it }, Icons.Rounded.CalendarToday, Modifier.fillMaxWidth())
+                Button(onClick = { onStart(name, (age.toIntOrNull() ?: 1).coerceAtLeast(1), birds.toIntOrNull() ?: 0) },
+                    enabled = (birds.toIntOrNull() ?: 0) > 0, modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.PlayArrow, null); Text(" ابدأ") }
+                if (onCancel != null) TextButton(onCancel, Modifier.fillMaxWidth()) { Text("إلغاء") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(s: UiState, u: FeedUnit) {
+    val c = s.cycle!!
+    val remaining = s.items.firstOrNull()?.birdsRemaining ?: c.initialBirds
+    val label = birdLabel(c.age)
+    Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Amber, Brown)), RoundedCornerShape(28.dp)).padding(20.dp)) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.EggAlt, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(c.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Surface(shape = RoundedCornerShape(50), color = Color.White.copy(.25f)) {
+                    Text(if (c.isActive) "جارية" else "مُباعة", color = Color.White, fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("العمر: اليوم ${c.age} — $label", color = Color.White.copy(.9f))
+            Text("$remaining $label حيّة", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+            if (c.isActive) VACCINE_DAYS.firstOrNull { it >= c.age }?.let { v ->
+                IconLine(Icons.Rounded.Vaccines, if (v == c.age) "اليوم موعد الفكسين" else "الفكسين القادم: اليوم $v (بعد ${v - c.age} أيام)", Color.White)
+            } else IconLine(Icons.Rounded.Payments, "بيع ${c.soldCount} بمبلغ ${fmt(c.soldAmount)} دج — ${Dates.format(c.soldEpochDay!!)}", Color.White)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MiniStat("البداية", "${c.initialBirds}", Modifier.weight(1f))
+                MiniStat("الميت", "${s.totalDead}", Modifier.weight(1f))
+                MiniStat("أكل (${u.short})", fmt(u.fromKg(s.totalFeed)), Modifier.weight(1f))
+                MiniStat("مصروف", fmt(s.totalExpense), Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniStat(label: String, value: String, m: Modifier) =
+    Column(m.background(Color.White.copy(.18f), RoundedCornerShape(12.dp)).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = Color.White, fontWeight = FontWeight.Bold)
+        Text(label, color = Color.White.copy(.85f), fontSize = 11.sp)
+    }
+
+@Composable
+private fun DayCard(d: DayItem, u: FeedUnit, isToday: Boolean, onClick: () -> Unit) {
+    val r = d.record?.day
+    ElevatedCard(onClick = onClick, shape = RoundedCornerShape(22.dp),
+        modifier = if (isToday) Modifier.border(2.dp, Amber, RoundedCornerShape(22.dp)) else Modifier,
+        colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Text("${d.dayNumber}", fontWeight = FontWeight.Bold, color = Brown)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text((if (isToday) "اليوم · " else "") + "اليوم ${d.dayNumber} · ${d.label}", fontWeight = FontWeight.Bold)
+                    Text(d.date, color = Color.Gray, fontSize = 12.sp)
+                }
+                if (d.isVaccineDay) Icon(Icons.Rounded.Vaccines, "فكسين", tint = Purple)
+                if (r == null) Icon(Icons.Rounded.EditNote, "لم يُسجّل", tint = Color.Gray)
+            }
+            if (r == null) {
+                Text(if (d.isVaccineDay) "يوم الفكسين — اضغط لتسجيله" else "لم يُسجّل بعد — اضغط للتسجيل",
+                    color = if (d.isVaccineDay) Purple else Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                return@Column
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Stat(Icons.Rounded.Pets, "المتبقي", "${d.birdsRemaining}", Green, Modifier.weight(1f))
+                Stat(Icons.Rounded.HeartBroken, "الميت", "${r.dead}", Red, Modifier.weight(1f))
+                Stat(Icons.Rounded.LocalFireDepartment, "الغاز", "${r.gasCylinders}", Orange, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Stat(Icons.Rounded.Grass, "أكل كلي", fmt(u.fromKg(r.feedTotal)), Amber, Modifier.weight(1f))
+                Stat(Icons.Rounded.RestaurantMenu, "انتهى", fmt(u.fromKg(r.feedConsumed)), Blue, Modifier.weight(1f))
+                Stat(Icons.Rounded.Inventory2, "متبقي", fmt(u.fromKg(r.feedRemaining)), Green, Modifier.weight(1f))
+            }
+            d.record.meds.forEach { m ->
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (m.type == MedType.VACCINE) Icons.Rounded.Vaccines else Icons.Rounded.Medication,
+                        null, tint = Purple, modifier = Modifier.size(18.dp))
+                    Text("  " + medText(m), fontSize = 13.sp)
+                }
+            }
+            if (r.expense > 0) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Payments, null, tint = Green, modifier = Modifier.size(18.dp))
+                Text("  مصروف العامل: ${fmt(r.expense)} دج" + if (r.expenseNote.isNotBlank()) " (${r.expenseNote})" else "",
+                    fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Stat(icon: ImageVector, label: String, value: String, color: Color, modifier: Modifier) {
+    Column(modifier.background(color.copy(.08f), RoundedCornerShape(14.dp)).padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
+        Text(value, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(label, fontSize = 11.sp, color = Color.Gray)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, onDismiss: () -> Unit, onSave: (DayRecord, List<Medicine>) -> Unit) {
+    val d = item.record?.day ?: DayRecord(cycleId = cycle.id, dayNumber = item.dayNumber, feedTotal = item.feedCarried)
+    var u by remember { mutableStateOf(startUnit) }
+    var feedTotal by remember { mutableStateOf(fmt(u.fromKg(d.feedTotal))) }
+    var feedUsed by remember { mutableStateOf(fmt(u.fromKg(d.feedConsumed))) }
+    /** تغيير الوحدة يحوّل القيم المكتوبة تلقائياً */
+    val switchUnit: (FeedUnit) -> Unit = { nu ->
+        feedTotal.toDoubleOrNull()?.let { feedTotal = fmt(nu.fromKg(u.toKg(it))) }
+        feedUsed.toDoubleOrNull()?.let { feedUsed = fmt(nu.fromKg(u.toKg(it))) }
+        u = nu
+    }
+    var gas by remember { mutableStateOf("${d.gasCylinders}") }
+    var dead by remember { mutableStateOf("${d.dead}") }
+    var expense by remember { mutableStateOf(fmt(d.expense)) }
+    var note by remember { mutableStateOf(d.expenseNote) }
+    val meds = remember { mutableStateListOf<Medicine>().apply { item.record?.meds?.let { addAll(it) } } }
+    var medName by remember { mutableStateOf("") }
+    var medDose by remember { mutableStateOf("") }
+    var medAmount by remember { mutableStateOf("") }
+    var medUnit by remember { mutableStateOf("غ") }
+    var medPer by remember { mutableStateOf("100") }
+    var medWater by remember { mutableStateOf("") }
+    var medType by remember { mutableStateOf(if (item.isVaccineDay) MedType.VACCINE else MedType.TREATMENT) }
+
+    val label = item.label
+    val remainingFeed = (feedTotal.toDoubleOrNull() ?: 0.0) - (feedUsed.toDoubleOrNull() ?: 0.0)
+    val remainingBirds = item.birdsStart - (dead.toIntOrNull() ?: 0)
+
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp, 0.dp, 20.dp, 32.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("اليوم ${item.dayNumber} · ${item.date}", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                if (item.isVaccineDay) IconLine(Icons.Rounded.Vaccines, "اليوم ${item.dayNumber} هو يوم الفكسين", Purple)
+
+                Section(Icons.Rounded.Pets, "القطيع ($label)", Green)
+                Text("العدد في بداية اليوم: ${item.birdsStart}", color = Color.Gray)
+                Field("الميت اليوم", dead, { dead = it }, Icons.Rounded.HeartBroken, Modifier.fillMaxWidth())
+                Text("المتبقي الكلي: $remainingBirds $label", color = Green, fontWeight = FontWeight.Bold)
+
+                Section(Icons.Rounded.Grass, "الأكل (${u.label})", Amber)
+                UnitSelector(u, switchUnit)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("الإجمالي", feedTotal, { feedTotal = it }, Icons.Rounded.Grass, Modifier.weight(1f), KeyboardType.Decimal)
+                    Field("الذي انتهى", feedUsed, { feedUsed = it }, Icons.Rounded.RestaurantMenu, Modifier.weight(1f), KeyboardType.Decimal)
+                }
+                Text("المتبقي: ${fmt(remainingFeed)} ${u.short}", color = Green, fontWeight = FontWeight.Bold)
+                if (u != FeedUnit.KG) Text("= ${fmt(u.toKg(remainingFeed))} كغ", color = Color.Gray, fontSize = 12.sp)
+
+                Section(Icons.Rounded.LocalFireDepartment, "الغاز", Orange)
+                Field("عدد الاسطوانات", gas, { gas = it }, Icons.Rounded.LocalFireDepartment, Modifier.fillMaxWidth())
+
+                Section(Icons.Rounded.Medication, "الأدوية", Purple)
+                meds.forEach { m ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (m.type == MedType.VACCINE) Icons.Rounded.Vaccines else Icons.Rounded.Medication, null, tint = Purple)
+                        Text(" " + medText(m) + " (${m.type.label})", Modifier.weight(1f), fontSize = 13.sp)
+                        IconButton({ meds.remove(m) }) { Icon(Icons.Rounded.Close, null, tint = Red) }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MedType.entries.forEach { t -> FilterChip(medType == t, { medType = t }, { Text(t.label) }) }
+                }
+                Field("اسم الدواء", medName, { medName = it }, Icons.Rounded.Medication, Modifier.fillMaxWidth(), KeyboardType.Text)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Field("المقدار", medAmount, { medAmount = it }, Icons.Rounded.Science, Modifier.weight(1f), KeyboardType.Decimal)
+                    listOf("غ", "مل").forEach { u -> FilterChip(medUnit == u, { medUnit = u }, { Text(u) }) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("لكل (لتر ماء)", medPer, { medPer = it }, Icons.Rounded.WaterDrop, Modifier.weight(1f), KeyboardType.Decimal)
+                    Field("ماء اليوم (لتر)", medWater, { medWater = it }, Icons.Rounded.WaterDrop, Modifier.weight(1f), KeyboardType.Decimal)
+                }
+                val preview = Medicine(dayId = 0, name = "", dose = "", type = medType,
+                    amount = medAmount.toDoubleOrNull() ?: 0.0, perLiters = medPer.toDoubleOrNull() ?: 100.0,
+                    waterLiters = medWater.toDoubleOrNull() ?: 0.0)
+                if (preview.amount > 0 && preview.waterLiters > 0)
+                    IconLine(Icons.Rounded.Calculate, "الكمية المطلوبة: ${fmt(preview.required)} $medUnit لـ ${fmt(preview.waterLiters)} لتر", Blue)
+                Field("ملاحظة (اختياري)", medDose, { medDose = it }, Icons.Rounded.Notes, Modifier.fillMaxWidth(), KeyboardType.Text)
+                OutlinedButton(onClick = {
+                    if (medName.isNotBlank()) {
+                        meds.add(preview.copy(dayId = d.id, name = medName.trim(), dose = medDose.trim(), unit = medUnit))
+                        medName = ""; medDose = ""; medAmount = ""; medWater = ""
+                    }
+                }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("إضافة الدواء")
+                }
+
+                Section(Icons.Rounded.Payments, "مصروف العامل (دج)", Green)
+                Field("المبلغ", expense, { expense = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Field("ملاحظة (فيما صُرف)", note, { note = it }, Icons.Rounded.Notes, Modifier.fillMaxWidth(), KeyboardType.Text)
+
+                Button(onClick = {
+                    onSave(d.copy(
+                        feedTotal = u.toKg(feedTotal.toDoubleOrNull() ?: 0.0), feedConsumed = u.toKg(feedUsed.toDoubleOrNull() ?: 0.0),
+                        gasCylinders = gas.toIntOrNull() ?: 0, dead = dead.toIntOrNull() ?: 0,
+                        expense = expense.toDoubleOrNull() ?: 0.0, expenseNote = note
+                    ), meds.toList())
+                }, Modifier.fillMaxWidth().height(52.dp).padding(top = 4.dp), shape = RoundedCornerShape(16.dp)) {
+                    Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(8.dp)); Text("حفظ", fontSize = 16.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SellDialog(c: Cycle, remaining: Int, onDismiss: () -> Unit, onSell: (Int, Double) -> Unit) {
+    var count by remember { mutableStateOf("$remaining") }
+    var amount by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Sell, null, tint = Green) },
+        title = { Text("بيع الدجاج") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("ستنتهي الدورة عند اليوم ${c.age} وتتوقف الأيام عن التحرك.")
+                Field("عدد المُباع", count, { count = it }, Icons.Rounded.Pets, Modifier.fillMaxWidth())
+                Field("المبلغ الإجمالي (دج)", amount, { amount = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+            }
+        },
+        confirmButton = { Button({ onSell(count.toIntOrNull() ?: 0, amount.toDoubleOrNull() ?: 0.0) }) { Text("تأكيد البيع") } },
+        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
+    )
+}
+
+@Composable
+private fun Section(icon: ImageVector, t: String, color: Color) =
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(32.dp).background(color.copy(.12f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(t, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    }
+
+@Composable
+private fun IconLine(icon: ImageVector, t: String, color: Color) =
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(t, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+
+@Composable
+private fun Field(
+    label: String, value: String, onChange: (String) -> Unit, icon: ImageVector,
+    modifier: Modifier, kb: KeyboardType = KeyboardType.Number
+) = OutlinedTextField(
+    value, onChange, modifier, label = { Text(label) }, singleLine = true,
+    leadingIcon = { Icon(icon, null) }, shape = RoundedCornerShape(14.dp),
+    keyboardOptions = KeyboardOptions(keyboardType = kb)
+)
+
+private fun medText(m: Medicine): String {
+    val base = if (m.amount > 0) "${m.name}: ${fmt(m.amount)} ${m.unit} لكل ${fmt(m.perLiters)} لتر" else m.name
+    val req = if (m.amount > 0 && m.waterLiters > 0) " — ماء ${fmt(m.waterLiters)} ل ← ${fmt(m.required)} ${m.unit}" else ""
+    val note = if (m.dose.isNotBlank()) " · ${m.dose}" else ""
+    return base + req + note
+}
+
+/** وحدات قياس الأكل — التخزين دائماً بالكيلوغرام */
+enum class FeedUnit(val label: String, val short: String, val kg: Double) {
+    GRAM("غرام", "غ", 0.001),
+    KG("كيلوغرام", "كغ", 1.0),
+    BAG("كيس 50 كغ", "كيس", 50.0),
+    QUINTAL("قنطار", "ق", 100.0),
+    TON("طن", "طن", 1000.0);
+    fun toKg(v: Double) = v * kg
+    fun fromKg(v: Double) = v / kg
+    companion object { fun from(n: String?) = entries.firstOrNull { it.name == n } ?: KG }
+}
+
+@Composable
+private fun UnitSelector(selected: FeedUnit, onSelect: (FeedUnit) -> Unit) =
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Scale, null, tint = Brown, modifier = Modifier.size(20.dp))
+        FeedUnit.entries.forEach { fu ->
+            FilterChip(selected == fu, { onSelect(fu) }, { Text(fu.label) })
+        }
+    }
+
+private fun fmt(x: Double): String {
+    if (x % 1.0 == 0.0) return x.toLong().toString()
+    return "%.3f".format(java.util.Locale.US, x).trimEnd('0').trimEnd('.')
+}
