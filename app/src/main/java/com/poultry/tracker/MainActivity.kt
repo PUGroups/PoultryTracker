@@ -654,13 +654,13 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
                     Surface(onClick = { onDeliver(k) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp),
                         color = color.copy(.12f)) {
                         Column(Modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(contentAlignment = Alignment.BottomEnd) {
-                                Icon(icon, null, tint = color, modifier = Modifier.size(28.dp))
-                                Icon(Icons.Rounded.AddCircle, null, tint = color, modifier = Modifier.size(14.dp))
-                            }
+                            Icon(icon, null, tint = color, modifier = Modifier.size(28.dp))
                             Spacer(Modifier.height(4.dp))
-                            Text(when (k) { StockKind.FEED -> "علف"; StockKind.GAS -> "غاز"; StockKind.MEDICINE -> "دواء" },
-                                fontWeight = FontWeight.Bold, color = color)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Add, null, tint = color, modifier = Modifier.size(16.dp))
+                                Text(when (k) { StockKind.FEED -> "علف"; StockKind.GAS -> "غاز"; StockKind.MEDICINE -> "دواء" },
+                                    fontWeight = FontWeight.Bold, color = color)
+                            }
                         }
                     }
                 }
