@@ -22,7 +22,29 @@ object Dates {
 @Entity(tableName = "warehouses")
 data class Warehouse(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val name: String
+    val name: String,
+    @ColumnInfo(defaultValue = "0") val cityGas: Boolean = false   // غاز المدينة: لا حاجة لاسطوانات
+)
+
+/** أنواع المخزون التي تصل على دفعات */
+enum class StockKind(val label: String) { FEED("العلف"), GAS("اسطوانات الغاز"), MEDICINE("الدواء") }
+
+/** توصيل دفعة (علف، غاز، دواء) — المخزون للمستودع وينتقل الباقي بين الدورات */
+@Entity(
+    tableName = "deliveries",
+    foreignKeys = [ForeignKey(Warehouse::class, ["id"], ["warehouseId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("warehouseId")]
+)
+data class Delivery(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val warehouseId: Long,
+    val epochDay: Long,
+    val kind: StockKind,
+    val itemName: String,     // اسم الدواء (أو "العلف" / "اسطوانة غاز")
+    val quantity: Double,     // العلف بالكغ، الغاز بالعدد، الدواء بالغ أو المل
+    val unit: String,
+    val price: Double = 0.0,
+    val note: String = ""
 )
 
 /** دورة تربية: تبدأ بتسجيل واحد وتنتهي عند البيع */
@@ -89,6 +111,8 @@ data class Medicine(
 ) {
     /** الكمية الفعلية التي يجب وضعها حسب الماء المستعمل */
     val required get() = if (perLiters > 0) amount * waterLiters / perLiters else 0.0
+    /** ما يُخصم من المخزون: حسب الماء إن وُجد، وإلا المقدار نفسه */
+    val consumed get() = if (waterLiters > 0) required else amount
 }
 
 /** أنواع ملاحظات اليوم */
@@ -129,6 +153,8 @@ fun birdLabel(dayNumber: Int) = if (dayNumber <= 21) "كتاكيت" else "دجا
 class Converters {
     @TypeConverter fun fromType(t: MedType) = t.name
     @TypeConverter fun toType(s: String) = MedType.valueOf(s)
+    @TypeConverter fun fromStock(k: StockKind) = k.name
+    @TypeConverter fun toStock(s: String) = StockKind.valueOf(s)
     @TypeConverter fun fromKind(k: NoteKind) = k.name
     @TypeConverter fun toKind(s: String) = NoteKind.valueOf(s)
 }
@@ -155,6 +181,15 @@ interface PoultryDao {
     @Insert suspend fun insertMed(m: Medicine)
     @Query("DELETE FROM medicines WHERE dayId = :dayId") suspend fun clearMeds(dayId: Long)
     @Insert suspend fun insertNote(n: DayNote)
+
+    @Transaction @Query("SELECT * FROM days WHERE cycleId IN (SELECT id FROM cycles WHERE warehouseId = :wid)")
+    fun warehouseDays(wid: Long): Flow<List<DayWithMeds>>
+    @Query("SELECT * FROM deliveries WHERE warehouseId = :wid ORDER BY epochDay DESC, id DESC")
+    fun deliveries(wid: Long): Flow<List<Delivery>>
+    @Query("SELECT * FROM deliveries WHERE warehouseId = :wid ORDER BY epochDay, id")
+    suspend fun deliveriesOnce(wid: Long): List<Delivery>
+    @Insert suspend fun insertDelivery(d: Delivery)
+    @Delete suspend fun deleteDelivery(d: Delivery)
     @Query("DELETE FROM day_notes WHERE dayId = :dayId") suspend fun clearNotes(dayId: Long)
 }
 
@@ -176,7 +211,29 @@ val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
     }
 }
 
-@Database(entities = [Warehouse::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 6)
+/** نظام المخزون بالدفعات + غاز المدينة، مع تحويل البيانات القديمة إلى رصيد أول */
+val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE warehouses ADD COLUMN cityGas INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `deliveries` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`warehouseId` INTEGER NOT NULL, `epochDay` INTEGER NOT NULL, `kind` TEXT NOT NULL, `itemName` TEXT NOT NULL, " +
+            "`quantity` REAL NOT NULL, `unit` TEXT NOT NULL, `price` REAL NOT NULL, `note` TEXT NOT NULL, " +
+            "FOREIGN KEY(`warehouseId`) REFERENCES `warehouses`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_deliveries_warehouseId` ON `deliveries` (`warehouseId`)")
+        // العلف: أول "أكل إجمالي" مسجّل في كل دورة يصبح رصيداً أول
+        db.execSQL("INSERT INTO deliveries (warehouseId, epochDay, kind, itemName, quantity, unit, price, note) " +
+            "SELECT c.warehouseId, c.startEpochDay + d.dayNumber - 1, 'FEED', 'العلف', d.feedTotal, 'كغ', 0, 'رصيد سابق (تحويل تلقائي)' " +
+            "FROM days d JOIN cycles c ON c.id = d.cycleId WHERE d.feedTotal > 0 AND d.dayNumber = " +
+            "(SELECT MIN(d2.dayNumber) FROM days d2 WHERE d2.cycleId = d.cycleId AND d2.feedTotal > 0)")
+        // الغاز: كان يُسجَّل كعدد إجمالي، يصبح رصيداً أول ويبدأ العدّ من جديد كاسطوانات منتهية
+        db.execSQL("INSERT INTO deliveries (warehouseId, epochDay, kind, itemName, quantity, unit, price, note) " +
+            "SELECT c.warehouseId, c.startEpochDay, 'GAS', 'اسطوانة غاز', MAX(d.gasCylinders), 'اسطوانة', 0, 'رصيد سابق (تحويل تلقائي)' " +
+            "FROM days d JOIN cycles c ON c.id = d.cycleId GROUP BY d.cycleId HAVING MAX(d.gasCylinders) > 0")
+        db.execSQL("UPDATE days SET gasCylinders = 0")
+    }
+}
+
+@Database(entities = [Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 7)
 @TypeConverters(Converters::class)
 abstract class PoultryDb : RoomDatabase() {
     abstract fun dao(): PoultryDao
@@ -184,7 +241,7 @@ abstract class PoultryDb : RoomDatabase() {
         @Volatile private var inst: PoultryDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c, PoultryDb::class.java, "poultry.db")
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .fallbackToDestructiveMigrationFrom(1, 2, 3).build().also { inst = it }
         }
     }

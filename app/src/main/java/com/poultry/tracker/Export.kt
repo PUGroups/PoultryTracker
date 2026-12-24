@@ -29,8 +29,8 @@ object Exporter {
             row("الدورة", c.name, "البداية", Dates.format(c.startEpochDay), "عدد الكتاكيت", c.initialBirds,
                 "الحالة", if (c.isActive) "جارية" else "مُباعة في ${Dates.format(c.soldEpochDay!!)}")
             row("اليوم", "التاريخ", "النوع", "العدد في البداية", "الميت", "المتبقي",
-                "الأكل الإجمالي (كغ)", "الأكل المنتهي (كغ)", "الأكل المتبقي (كغ)",
-                "اسطوانات الغاز", "مصروف العامل (دج)", "ملاحظة المصروف", "الأدوية", "ملاحظات اليوم")
+                "الأكل المنتهي (كغ)",
+                "اسطوانات غاز انتهت", "مصروف العامل (دج)", "ملاحظة المصروف", "الأدوية", "ملاحظات اليوم")
 
             var birds = c.initialBirds
             var dead = 0; var feed = 0.0; var gas = 0; var expense = 0.0
@@ -62,7 +62,7 @@ object Exporter {
                     }
                 } ?: ""
                 row(n, Dates.format(c.startEpochDay + n - 1), birdLabel(n), start, dd, birds,
-                    r?.day?.feedTotal, r?.day?.feedConsumed, r?.day?.feedRemaining,
+                    r?.day?.feedConsumed,
                     r?.day?.gasCylinders, r?.day?.expense, r?.day?.expenseNote, meds, notesTxt)
             }
             row()
@@ -70,7 +70,7 @@ object Exporter {
             row("إجمالي الميت", dead, "نسبة النفوق %",
                 if (c.initialBirds > 0) num(dead * 100.0 / c.initialBirds) else "")
             row("إجمالي الأكل المستهلك (كغ)", feed, "الأكل لكل طائر حي (كغ)", if (birds > 0) num(feed / birds) else "")
-            row("إجمالي اسطوانات الغاز", gas)
+            if (!w.cityGas) row("إجمالي اسطوانات الغاز المنتهية", gas)
             row("إجمالي مصروف العامل (دج)", expense)
             row("نجارة الحطب (كيس)", litterBags, "ثمن النجارة (دج)", litterCost)
             row("حالات المرض المسجّلة", sick, "مرات التنظيف", cleanings)
@@ -79,6 +79,28 @@ object Exporter {
                 row("الصافي بعد مصروف العامل والنجارة (دج)", c.soldAmount - expense - litterCost)
             }
             row(); row()
+        }
+
+        // سجل التوصيلات والمخزون الحالي
+        val dels = dao.deliveriesOnce(w.id)
+        row("سجل التوصيلات")
+        row("التاريخ", "النوع", "الصنف", "الكمية", "الوحدة", "الثمن (دج)", "ملاحظة")
+        dels.forEach { dl -> row(Dates.format(dl.epochDay), dl.kind.label, dl.itemName, dl.quantity, dl.unit, dl.price, dl.note) }
+        row()
+        row("ملخص التوصيلات")
+        dels.groupBy { it.kind to it.itemName.trim().lowercase() }.forEach { (_, ds) ->
+            row(ds.first().itemName, "${num(ds.sumOf { it.quantity })} ${ds.first().unit}", "عدد الدفعات", ds.size,
+                "إجمالي الثمن (دج)", ds.sumOf { it.price })
+        }
+        row()
+        val allDays = cycles.flatMap { dao.daysOnce(it.id) }
+        row("المخزون الحالي")
+        row("العلف (كغ)", dels.filter { it.kind == StockKind.FEED }.sumOf { it.quantity } - allDays.sumOf { it.day.feedConsumed })
+        if (!w.cityGas) row("اسطوانات الغاز الممتلئة",
+            dels.filter { it.kind == StockKind.GAS }.sumOf { it.quantity } - allDays.sumOf { it.day.gasCylinders })
+        dels.filter { it.kind == StockKind.MEDICINE }.groupBy { it.itemName.trim().lowercase() }.forEach { (k, ds) ->
+            val used = allDays.flatMap { it.meds }.filter { it.name.trim().lowercase() == k }.sumOf { it.consumed }
+            row(ds.first().itemName, "${num(ds.sumOf { it.quantity } - used)} ${ds.first().unit}")
         }
 
         val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
