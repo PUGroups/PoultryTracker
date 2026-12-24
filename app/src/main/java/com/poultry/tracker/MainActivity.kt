@@ -1,6 +1,19 @@
 package com.poultry.tracker
 
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -286,7 +299,8 @@ private fun DayCard(d: DayItem, u: FeedUnit, isToday: Boolean, onClick: () -> Un
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (m.type == MedType.VACCINE) Icons.Rounded.Vaccines else Icons.Rounded.Medication,
                         null, tint = Purple, modifier = Modifier.size(18.dp))
-                    Text("  " + medText(m), fontSize = 13.sp)
+                    Text("  " + medText(m), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    m.photoPath?.let { PhotoThumb(it, 40.dp) }
                 }
             }
             if (r.expense > 0) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -328,6 +342,22 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, onDismis
     val meds = remember { mutableStateListOf<Medicine>().apply { item.record?.meds?.let { addAll(it) } } }
     var medName by remember { mutableStateOf("") }
     var medDose by remember { mutableStateOf("") }
+    var medPhoto by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    var pendingFile by remember { mutableStateOf<File?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = pendingFile
+        if (ok && f != null && f.length() > 0) { medPhoto?.let { File(it).delete() }; medPhoto = f.absolutePath }
+        else f?.delete()
+        pendingFile = null
+    }
+    val takePhoto = {
+        val dir = File(ctx.filesDir, "photos").apply { mkdirs() }
+        val f = File(dir, "med_${System.currentTimeMillis()}.jpg")
+        pendingFile = f
+        val uri: Uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+        camera.launch(uri)
+    }
     var medAmount by remember { mutableStateOf("") }
     var medUnit by remember { mutableStateOf("غ") }
     var medPer by remember { mutableStateOf("100") }
@@ -367,6 +397,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, onDismis
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (m.type == MedType.VACCINE) Icons.Rounded.Vaccines else Icons.Rounded.Medication, null, tint = Purple)
                         Text(" " + medText(m) + " (${m.type.label})", Modifier.weight(1f), fontSize = 13.sp)
+                        m.photoPath?.let { PhotoThumb(it, 44.dp) }
                         IconButton({ meds.remove(m) }) { Icon(Icons.Rounded.Close, null, tint = Red) }
                     }
                 }
@@ -387,11 +418,23 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, onDismis
                     waterLiters = medWater.toDoubleOrNull() ?: 0.0)
                 if (preview.amount > 0 && preview.waterLiters > 0)
                     IconLine(Icons.Rounded.Calculate, "الكمية المطلوبة: ${fmt(preview.required)} $medUnit لـ ${fmt(preview.waterLiters)} لتر", Blue)
-                Field("ملاحظة (اختياري)", medDose, { medDose = it }, Icons.Rounded.Notes, Modifier.fillMaxWidth(), KeyboardType.Text)
+                OutlinedTextField(medDose, { medDose = it }, Modifier.fillMaxWidth(), label = { Text("ملاحظة على الدواء") },
+                    leadingIcon = { Icon(Icons.Rounded.Notes, null) }, minLines = 2, maxLines = 5,
+                    shape = RoundedCornerShape(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilledTonalButton(onClick = { takePhoto() }, shape = RoundedCornerShape(14.dp)) {
+                        Icon(Icons.Rounded.PhotoCamera, null); Spacer(Modifier.width(6.dp))
+                        Text(if (medPhoto == null) "التقاط صورة للدواء" else "إعادة التقاط")
+                    }
+                    medPhoto?.let { p ->
+                        PhotoThumb(p, 56.dp)
+                        IconButton({ File(p).delete(); medPhoto = null }) { Icon(Icons.Rounded.Delete, null, tint = Red) }
+                    }
+                }
                 OutlinedButton(onClick = {
                     if (medName.isNotBlank()) {
-                        meds.add(preview.copy(dayId = d.id, name = medName.trim(), dose = medDose.trim(), unit = medUnit))
-                        medName = ""; medDose = ""; medAmount = ""; medWater = ""
+                        meds.add(preview.copy(dayId = d.id, name = medName.trim(), dose = medDose.trim(), unit = medUnit, photoPath = medPhoto))
+                        medName = ""; medDose = ""; medAmount = ""; medWater = ""; medPhoto = null
                     }
                 }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                     Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("إضافة الدواء")
@@ -462,6 +505,39 @@ private fun Field(
     leadingIcon = { Icon(icon, null) }, shape = RoundedCornerShape(14.dp),
     keyboardOptions = KeyboardOptions(keyboardType = kb)
 )
+
+/** صورة مصغّرة، الضغط عليها يفتحها بالحجم الكامل */
+@Composable
+private fun PhotoThumb(path: String, size: androidx.compose.ui.unit.Dp) {
+    var open by remember { mutableStateOf(false) }
+    val bmp = rememberBitmap(path, 256)
+    Box(Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(Color(0xFFEDE9FE)).clickable { open = true },
+        contentAlignment = Alignment.Center) {
+        if (bmp != null) Image(bmp, "صورة الدواء", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Icon(Icons.Rounded.BrokenImage, null, tint = Purple)
+    }
+    if (open) Dialog(onDismissRequest = { open = false }) {
+        val big = rememberBitmap(path, 1600)
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.Black)) {
+            big?.let { Image(it, "صورة الدواء", Modifier.fillMaxWidth(), contentScale = ContentScale.Fit) }
+            IconButton({ open = false }, Modifier.align(Alignment.TopEnd)) { Icon(Icons.Rounded.Close, null, tint = Color.White) }
+        }
+    }
+}
+
+/** تحميل الصورة مصغّرة لتوفير الذاكرة */
+@Composable
+private fun rememberBitmap(path: String, maxPx: Int) = produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path, maxPx) {
+    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, o)
+            var sample = 1
+            while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= maxPx) sample *= 2
+            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        }.getOrNull()
+    }
+}.value
 
 private fun medText(m: Medicine): String {
     val base = if (m.amount > 0) "${m.name}: ${fmt(m.amount)} ${m.unit} لكل ${fmt(m.perLiters)} لتر" else m.name

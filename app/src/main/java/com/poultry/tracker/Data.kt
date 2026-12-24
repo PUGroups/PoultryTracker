@@ -84,7 +84,8 @@ data class Medicine(
     val amount: Double = 0.0,      // المقدار (مثلاً 50)
     val unit: String = "غ",        // غ أو مل
     val perLiters: Double = 100.0, // لكل كم لتر ماء (افتراضياً 100)
-    val waterLiters: Double = 0.0  // كمية الماء المستعملة اليوم
+    val waterLiters: Double = 0.0, // كمية الماء المستعملة اليوم
+    val photoPath: String? = null  // صورة علبة الدواء (ملف داخل التطبيق)
 ) {
     /** الكمية الفعلية التي يجب وضعها حسب الماء المستعمل */
     val required get() = if (perLiters > 0) amount * waterLiters / perLiters else 0.0
@@ -124,7 +125,14 @@ interface PoultryDao {
     @Query("DELETE FROM medicines WHERE dayId = :dayId") suspend fun clearMeds(dayId: Long)
 }
 
-@Database(entities = [Warehouse::class, Cycle::class, DayRecord::class, Medicine::class], version = 4)
+/** إضافة عمود الصورة دون مسح البيانات الموجودة */
+val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE medicines ADD COLUMN photoPath TEXT")
+    }
+}
+
+@Database(entities = [Warehouse::class, Cycle::class, DayRecord::class, Medicine::class], version = 5)
 @TypeConverters(Converters::class)
 abstract class PoultryDb : RoomDatabase() {
     abstract fun dao(): PoultryDao
@@ -132,7 +140,8 @@ abstract class PoultryDb : RoomDatabase() {
         @Volatile private var inst: PoultryDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c, PoultryDb::class.java, "poultry.db")
-                .fallbackToDestructiveMigration().build().also { inst = it }
+                .addMigrations(MIGRATION_4_5)
+                .fallbackToDestructiveMigrationFrom(1, 2, 3).build().also { inst = it }
         }
     }
 }
