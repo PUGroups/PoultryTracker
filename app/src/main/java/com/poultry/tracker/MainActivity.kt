@@ -109,6 +109,13 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                         Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("بدء تربية جديدة")
                     }
                 }
+                item {
+                    OutlinedButton({ vm.export(s.warehouse!!) }, Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(16.dp)) {
+                        Icon(Icons.Rounded.FileDownload, null); Spacer(Modifier.width(8.dp))
+                        Text("تصدير سيرورة عمل «${s.warehouse!!.name}» (Excel)")
+                    }
+                }
                 items(s.items, key = { it.dayNumber }) { d ->
                     DayCard(d, unit, isToday = cycle.isActive && d.dayNumber == cycle.age, onClick = { editing = d })
                 }

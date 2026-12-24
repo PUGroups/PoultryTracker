@@ -83,6 +83,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         dao.insertCycle(Cycle(warehouseId = w.id, name = name, startEpochDay = startEpochDay, initialBirds = birds))
     }
 
+    fun export(w: Warehouse) = viewModelScope.launch {
+        runCatching { Exporter.exportWarehouse(getApplication(), w) }
+    }
+
     fun addWarehouse(name: String) = viewModelScope.launch {
         selectedId.value = dao.insertWarehouse(Warehouse(name = name))
     }

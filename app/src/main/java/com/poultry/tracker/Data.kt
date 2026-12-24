@@ -112,6 +112,8 @@ interface PoultryDao {
     @Delete suspend fun deleteWarehouse(w: Warehouse)
 
     @Query("SELECT * FROM cycles ORDER BY id DESC") fun cycles(): Flow<List<Cycle>>
+    @Query("SELECT * FROM cycles WHERE warehouseId = :wid") suspend fun cyclesOf(wid: Long): List<Cycle>
+    @Transaction @Query("SELECT * FROM days WHERE cycleId = :cycleId") suspend fun daysOnce(cycleId: Long): List<DayWithMeds>
     @Insert suspend fun insertCycle(c: Cycle): Long
     @Update suspend fun updateCycle(c: Cycle)
     @Delete suspend fun deleteCycle(c: Cycle)
