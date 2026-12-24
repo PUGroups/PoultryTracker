@@ -91,9 +91,36 @@ data class Medicine(
     val required get() = if (perLiters > 0) amount * waterLiters / perLiters else 0.0
 }
 
+/** أنواع ملاحظات اليوم */
+enum class NoteKind(val label: String) {
+    DISEASE("مرض"), OBSERVATION("ملاحظة على الطيور"), CLEANING("تنظيف"), LITTER("نجارة الحطب")
+}
+
+val DISEASES = listOf("نيوكاسل", "كوكسيديا", "غامبورو", "التهاب الشعب الهوائية", "زكام تنفسي (CRD)",
+    "إسهال", "كوليرا الطيور", "التهاب الأمعاء", "كساح / ضعف الأرجل", "إجهاد حراري")
+val CLEANING_TYPES = listOf("تنظيف المشارب", "تنظيف المعالف", "تعقيم", "تهوية", "إزالة الفرشة المبللة", "تنظيف شامل")
+
+/** ملاحظة يومية: مرض، ملاحظة على الطيور، تنظيف، أو إضافة نجارة */
+@Entity(
+    tableName = "day_notes",
+    foreignKeys = [ForeignKey(DayRecord::class, ["id"], ["dayId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("dayId")]
+)
+data class DayNote(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val dayId: Long,
+    val kind: NoteKind,
+    val title: String = "",       // اسم المرض أو نوع التنظيف
+    val count: Int = 0,           // عدد الطيور المصابة أو عدد أكياس النجارة
+    val amount: Double = 0.0,     // ثمن النجارة (دج)
+    val note: String = "",
+    val photoPath: String? = null
+)
+
 data class DayWithMeds(
     @Embedded val day: DayRecord,
-    @Relation(parentColumn = "id", entityColumn = "dayId") val meds: List<Medicine>
+    @Relation(parentColumn = "id", entityColumn = "dayId") val meds: List<Medicine>,
+    @Relation(parentColumn = "id", entityColumn = "dayId") val notes: List<DayNote> = emptyList()
 )
 
 val VACCINE_DAYS = listOf(7, 14, 21)
@@ -102,6 +129,8 @@ fun birdLabel(dayNumber: Int) = if (dayNumber <= 21) "كتاكيت" else "دجا
 class Converters {
     @TypeConverter fun fromType(t: MedType) = t.name
     @TypeConverter fun toType(s: String) = MedType.valueOf(s)
+    @TypeConverter fun fromKind(k: NoteKind) = k.name
+    @TypeConverter fun toKind(s: String) = NoteKind.valueOf(s)
 }
 
 @Dao
@@ -125,6 +154,8 @@ interface PoultryDao {
     @Update suspend fun updateDay(d: DayRecord)
     @Insert suspend fun insertMed(m: Medicine)
     @Query("DELETE FROM medicines WHERE dayId = :dayId") suspend fun clearMeds(dayId: Long)
+    @Insert suspend fun insertNote(n: DayNote)
+    @Query("DELETE FROM day_notes WHERE dayId = :dayId") suspend fun clearNotes(dayId: Long)
 }
 
 /** إضافة عمود الصورة دون مسح البيانات الموجودة */
@@ -134,7 +165,18 @@ val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
     }
 }
 
-@Database(entities = [Warehouse::class, Cycle::class, DayRecord::class, Medicine::class], version = 5)
+/** جدول ملاحظات اليوم — بدون مسح البيانات */
+val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `day_notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`dayId` INTEGER NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, `count` INTEGER NOT NULL, " +
+            "`amount` REAL NOT NULL, `note` TEXT NOT NULL, `photoPath` TEXT, " +
+            "FOREIGN KEY(`dayId`) REFERENCES `days`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_day_notes_dayId` ON `day_notes` (`dayId`)")
+    }
+}
+
+@Database(entities = [Warehouse::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 6)
 @TypeConverters(Converters::class)
 abstract class PoultryDb : RoomDatabase() {
     abstract fun dao(): PoultryDao
@@ -142,7 +184,7 @@ abstract class PoultryDb : RoomDatabase() {
         @Volatile private var inst: PoultryDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c, PoultryDb::class.java, "poultry.db")
-                .addMigrations(MIGRATION_4_5)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
                 .fallbackToDestructiveMigrationFrom(1, 2, 3).build().also { inst = it }
         }
     }

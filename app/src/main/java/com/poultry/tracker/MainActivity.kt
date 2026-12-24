@@ -129,7 +129,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             onDelete = { vm.deleteWarehouse(w); whDialog = null })
     }
     if (editing != null && cycle != null) EditSheet(cycle, editing!!, unit, onDismiss = { editing = null },
-        onSave = { day, meds -> vm.saveDay(day, meds); editing = null })
+        onSave = { day, meds, notes -> vm.saveDay(day, meds, notes); editing = null })
     if (selling && cycle != null) SellDialog(cycle, s.items.firstOrNull()?.birdsRemaining ?: 0,
         onDismiss = { selling = false }, onSell = { c, a -> vm.sell(cycle, c, a); selling = false })
 }
@@ -253,6 +253,13 @@ private fun Header(s: UiState, u: FeedUnit) {
                 MiniStat("أكل (${u.short})", fmt(u.fromKg(s.totalFeed)), Modifier.weight(1f))
                 MiniStat("مصروف", fmt(s.totalExpense), Modifier.weight(1f))
             }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MiniStat("حالات مرض", "${s.diseaseCases}", Modifier.weight(1f))
+                MiniStat("آخر تنظيف", s.lastCleaningDay?.let { "يوم $it" } ?: "—", Modifier.weight(1f))
+                MiniStat("نجارة (كيس)", "${s.litterBags}", Modifier.weight(1f))
+                MiniStat("الغاز", "${s.totalGas}", Modifier.weight(1f))
+            }
         }
     }
 }
@@ -310,6 +317,13 @@ private fun DayCard(d: DayItem, u: FeedUnit, isToday: Boolean, onClick: () -> Un
                     m.photoPath?.let { PhotoThumb(it, 40.dp) }
                 }
             }
+            d.record.notes.forEach { n ->
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(n.kind.icon(), null, tint = n.kind.color(), modifier = Modifier.size(18.dp))
+                    Text("  " + noteText(n), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    n.photoPath?.let { PhotoThumb(it, 40.dp) }
+                }
+            }
             if (r.expense > 0) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Payments, null, tint = Green, modifier = Modifier.size(18.dp))
                 Text("  مصروف العامل: ${fmt(r.expense)} دج" + if (r.expenseNote.isNotBlank()) " (${r.expenseNote})" else "",
@@ -331,7 +345,7 @@ private fun Stat(icon: ImageVector, label: String, value: String, color: Color, 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, onDismiss: () -> Unit, onSave: (DayRecord, List<Medicine>) -> Unit) {
+private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, onDismiss: () -> Unit, onSave: (DayRecord, List<Medicine>, List<DayNote>) -> Unit) {
     val d = item.record?.day ?: DayRecord(cycleId = cycle.id, dayNumber = item.dayNumber, feedTotal = item.feedCarried)
     var u by remember { mutableStateOf(startUnit) }
     var feedTotal by remember { mutableStateOf(fmt(u.fromKg(d.feedTotal))) }
@@ -352,19 +366,31 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, onDismis
     var medPhoto by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
     var pendingFile by remember { mutableStateOf<File?>(null) }
+    var photoForNote by remember { mutableStateOf(false) }
+    val notes = remember { mutableStateListOf<DayNote>().apply { item.record?.notes?.let { addAll(it) } } }
+    var noteKind by remember { mutableStateOf(NoteKind.OBSERVATION) }
+    var noteTitle by remember { mutableStateOf("") }
+    var noteCount by remember { mutableStateOf("") }
+    var noteAmount by remember { mutableStateOf("") }
+    var noteText by remember { mutableStateOf("") }
+    var notePhoto by remember { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = pendingFile
-        if (ok && f != null && f.length() > 0) { medPhoto?.let { File(it).delete() }; medPhoto = f.absolutePath }
-        else f?.delete()
+        if (ok && f != null && f.length() > 0) {
+            if (photoForNote) { notePhoto?.let { File(it).delete() }; notePhoto = f.absolutePath }
+            else { medPhoto?.let { File(it).delete() }; medPhoto = f.absolutePath }
+        } else f?.delete()
         pendingFile = null
     }
-    val takePhoto = {
+    val takePhotoFor: (Boolean) -> Unit = { forNote ->
+        photoForNote = forNote
         val dir = File(ctx.filesDir, "photos").apply { mkdirs() }
-        val f = File(dir, "med_${System.currentTimeMillis()}.jpg")
+        val f = File(dir, "img_${System.currentTimeMillis()}.jpg")
         pendingFile = f
         val uri: Uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
         camera.launch(uri)
     }
+    val takePhoto = { takePhotoFor(false) }
     var medAmount by remember { mutableStateOf("") }
     var medUnit by remember { mutableStateOf("غ") }
     var medPer by remember { mutableStateOf("100") }
@@ -447,6 +473,65 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, onDismis
                     Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("إضافة الدواء")
                 }
 
+                Section(Icons.Rounded.EditNote, "ملاحظات اليوم", Blue)
+                notes.forEach { n ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(n.kind.icon(), null, tint = n.kind.color())
+                        Text(" " + noteText(n), Modifier.weight(1f), fontSize = 13.sp)
+                        n.photoPath?.let { PhotoThumb(it, 44.dp) }
+                        IconButton({ notes.remove(n) }) { Icon(Icons.Rounded.Close, null, tint = Red) }
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NoteKind.entries.forEach { k ->
+                        FilterChip(noteKind == k, { noteKind = k; noteTitle = "" }, { Text(k.label) },
+                            leadingIcon = { Icon(k.icon(), null, tint = k.color(), modifier = Modifier.size(18.dp)) })
+                    }
+                }
+                val presets = when (noteKind) { NoteKind.DISEASE -> DISEASES; NoteKind.CLEANING -> CLEANING_TYPES; else -> emptyList() }
+                if (presets.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presets.forEach { p -> SuggestionChip({ noteTitle = p }, { Text(p) }) }
+                }
+                when (noteKind) {
+                    NoteKind.DISEASE -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Field("اسم المرض", noteTitle, { noteTitle = it }, Icons.Rounded.Coronavirus, Modifier.weight(1.4f), KeyboardType.Text)
+                        Field("المصابة", noteCount, { noteCount = it }, Icons.Rounded.Pets, Modifier.weight(1f))
+                    }
+                    NoteKind.CLEANING -> Field("نوع التنظيف", noteTitle, { noteTitle = it }, Icons.Rounded.CleaningServices, Modifier.fillMaxWidth(), KeyboardType.Text)
+                    NoteKind.LITTER -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Field("عدد الأكياس", noteCount, { noteCount = it }, Icons.Rounded.Forest, Modifier.weight(1f))
+                        Field("الثمن (دج)", noteAmount, { noteAmount = it }, Icons.Rounded.Payments, Modifier.weight(1f), KeyboardType.Decimal)
+                    }
+                    NoteKind.OBSERVATION -> {}
+                }
+                OutlinedTextField(noteText, { noteText = it }, Modifier.fillMaxWidth(), label = { Text("الملاحظة") },
+                    leadingIcon = { Icon(Icons.Rounded.Notes, null) }, minLines = 2, maxLines = 5, shape = RoundedCornerShape(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilledTonalButton(onClick = { takePhotoFor(true) }, shape = RoundedCornerShape(14.dp)) {
+                        Icon(Icons.Rounded.PhotoCamera, null); Spacer(Modifier.width(6.dp))
+                        Text(if (notePhoto == null) "صورة" else "إعادة التقاط")
+                    }
+                    notePhoto?.let { p ->
+                        PhotoThumb(p, 56.dp)
+                        IconButton({ File(p).delete(); notePhoto = null }) { Icon(Icons.Rounded.Delete, null, tint = Red) }
+                    }
+                }
+                OutlinedButton(onClick = {
+                    val valid = when (noteKind) {
+                        NoteKind.DISEASE, NoteKind.CLEANING -> noteTitle.isNotBlank()
+                        NoteKind.LITTER -> (noteCount.toIntOrNull() ?: 0) > 0
+                        NoteKind.OBSERVATION -> noteText.isNotBlank() || notePhoto != null
+                    }
+                    if (valid) {
+                        notes.add(DayNote(dayId = d.id, kind = noteKind, title = noteTitle.trim(),
+                            count = noteCount.toIntOrNull() ?: 0, amount = noteAmount.toDoubleOrNull() ?: 0.0,
+                            note = noteText.trim(), photoPath = notePhoto))
+                        noteTitle = ""; noteCount = ""; noteAmount = ""; noteText = ""; notePhoto = null
+                    }
+                }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("إضافة ${noteKind.label}")
+                }
+
                 Section(Icons.Rounded.Payments, "مصروف العامل (دج)", Green)
                 Field("المبلغ", expense, { expense = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                 Field("ملاحظة (فيما صُرف)", note, { note = it }, Icons.Rounded.Notes, Modifier.fillMaxWidth(), KeyboardType.Text)
@@ -456,7 +541,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, onDismis
                         feedTotal = u.toKg(feedTotal.toDoubleOrNull() ?: 0.0), feedConsumed = u.toKg(feedUsed.toDoubleOrNull() ?: 0.0),
                         gasCylinders = gas.toIntOrNull() ?: 0, dead = dead.toIntOrNull() ?: 0,
                         expense = expense.toDoubleOrNull() ?: 0.0, expenseNote = note
-                    ), meds.toList())
+                    ), meds.toList(), notes.toList())
                 }, Modifier.fillMaxWidth().height(52.dp).padding(top = 4.dp), shape = RoundedCornerShape(16.dp)) {
                     Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(8.dp)); Text("حفظ", fontSize = 16.sp)
                 }
@@ -546,6 +631,30 @@ private fun rememberBitmap(path: String, maxPx: Int) = produceState<androidx.com
     }
 }.value
 
+private fun NoteKind.icon(): ImageVector = when (this) {
+    NoteKind.DISEASE -> Icons.Rounded.Coronavirus
+    NoteKind.OBSERVATION -> Icons.Rounded.Visibility
+    NoteKind.CLEANING -> Icons.Rounded.CleaningServices
+    NoteKind.LITTER -> Icons.Rounded.Forest
+}
+
+private fun NoteKind.color(): Color = when (this) {
+    NoteKind.DISEASE -> Red
+    NoteKind.OBSERVATION -> Blue
+    NoteKind.CLEANING -> Color(0xFF0891B2)
+    NoteKind.LITTER -> Color(0xFF92400E)
+}
+
+fun noteText(n: DayNote): String = buildString {
+    when (n.kind) {
+        NoteKind.DISEASE -> { append("مرض: ${n.title}"); if (n.count > 0) append(" — ${n.count} مصابة") }
+        NoteKind.CLEANING -> append("تنظيف: ${n.title}")
+        NoteKind.LITTER -> { append("نجارة: ${n.count} كيس"); if (n.amount > 0) append(" — ${fmt(n.amount)} دج") }
+        NoteKind.OBSERVATION -> append("ملاحظة")
+    }
+    if (n.note.isNotBlank()) append(if (n.kind == NoteKind.OBSERVATION) ": ${n.note}" else " · ${n.note}")
+}
+
 private fun medText(m: Medicine): String {
     val base = if (m.amount > 0) "${m.name}: ${fmt(m.amount)} ${m.unit} لكل ${fmt(m.perLiters)} لتر" else m.name
     val req = if (m.amount > 0 && m.waterLiters > 0) " — ماء ${fmt(m.waterLiters)} ل ← ${fmt(m.required)} ${m.unit}" else ""
@@ -575,7 +684,7 @@ private fun UnitSelector(selected: FeedUnit, onSelect: (FeedUnit) -> Unit) =
         }
     }
 
-private fun fmt(x: Double): String {
+fun fmt(x: Double): String {
     if (x % 1.0 == 0.0) return x.toLong().toString()
     return "%.3f".format(java.util.Locale.US, x).trimEnd('0').trimEnd('.')
 }

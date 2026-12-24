@@ -30,17 +30,29 @@ object Exporter {
                 "الحالة", if (c.isActive) "جارية" else "مُباعة في ${Dates.format(c.soldEpochDay!!)}")
             row("اليوم", "التاريخ", "النوع", "العدد في البداية", "الميت", "المتبقي",
                 "الأكل الإجمالي (كغ)", "الأكل المنتهي (كغ)", "الأكل المتبقي (كغ)",
-                "اسطوانات الغاز", "مصروف العامل (دج)", "ملاحظة المصروف", "الأدوية")
+                "اسطوانات الغاز", "مصروف العامل (دج)", "ملاحظة المصروف", "الأدوية", "ملاحظات اليوم")
 
             var birds = c.initialBirds
             var dead = 0; var feed = 0.0; var gas = 0; var expense = 0.0
+            var litterBags = 0; var litterCost = 0.0; var sick = 0; var cleanings = 0
             for (n in 1..c.age) {
                 val r = days[n]
                 val start = birds
                 val dd = r?.day?.dead ?: 0
                 birds -= dd
                 dead += dd
-                if (r != null) { feed += r.day.feedConsumed; gas += r.day.gasCylinders; expense += r.day.expense }
+                if (r != null) {
+                    feed += r.day.feedConsumed; gas += r.day.gasCylinders; expense += r.day.expense
+                    r.notes.forEach { n ->
+                        when (n.kind) {
+                            NoteKind.LITTER -> { litterBags += n.count; litterCost += n.amount }
+                            NoteKind.DISEASE -> sick += n.count
+                            NoteKind.CLEANING -> cleanings++
+                            else -> {}
+                        }
+                    }
+                }
+                val notesTxt = r?.notes?.joinToString(" | ") { noteText(it) } ?: ""
                 val meds = r?.meds?.joinToString(" | ") { m ->
                     buildString {
                         append("${m.type.label}: ${m.name}")
@@ -51,7 +63,7 @@ object Exporter {
                 } ?: ""
                 row(n, Dates.format(c.startEpochDay + n - 1), birdLabel(n), start, dd, birds,
                     r?.day?.feedTotal, r?.day?.feedConsumed, r?.day?.feedRemaining,
-                    r?.day?.gasCylinders, r?.day?.expense, r?.day?.expenseNote, meds)
+                    r?.day?.gasCylinders, r?.day?.expense, r?.day?.expenseNote, meds, notesTxt)
             }
             row()
             row("ملخص الدورة")
@@ -60,9 +72,11 @@ object Exporter {
             row("إجمالي الأكل المستهلك (كغ)", feed, "الأكل لكل طائر حي (كغ)", if (birds > 0) num(feed / birds) else "")
             row("إجمالي اسطوانات الغاز", gas)
             row("إجمالي مصروف العامل (دج)", expense)
+            row("نجارة الحطب (كيس)", litterBags, "ثمن النجارة (دج)", litterCost)
+            row("حالات المرض المسجّلة", sick, "مرات التنظيف", cleanings)
             if (!c.isActive) {
                 row("المُباع", c.soldCount, "مبلغ البيع (دج)", c.soldAmount)
-                row("الصافي بعد مصروف العامل (دج)", c.soldAmount - expense)
+                row("الصافي بعد مصروف العامل والنجارة (دج)", c.soldAmount - expense - litterCost)
             }
             row(); row()
         }

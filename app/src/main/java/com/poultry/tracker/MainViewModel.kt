@@ -31,7 +31,12 @@ data class UiState(
     val totalDead: Int = 0,
     val totalExpense: Double = 0.0,
     val totalFeed: Double = 0.0,
-    val totalGas: Int = 0
+    val totalGas: Int = 0,
+    val litterBags: Int = 0,
+    val litterCost: Double = 0.0,
+    val lastCleaningDay: Int? = null,
+    val diseaseCases: Int = 0
+
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -74,7 +79,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             totalDead = recs.sumOf { it.day.dead },
             totalExpense = recs.sumOf { it.day.expense },
             totalFeed = recs.sumOf { it.day.feedConsumed },
-            totalGas = recs.sumOf { it.day.gasCylinders }
+            totalGas = recs.sumOf { it.day.gasCylinders },
+            litterBags = recs.sumOf { r -> r.notes.filter { it.kind == NoteKind.LITTER }.sumOf { it.count } },
+            litterCost = recs.sumOf { r -> r.notes.filter { it.kind == NoteKind.LITTER }.sumOf { it.amount } },
+            lastCleaningDay = recs.filter { r -> r.notes.any { it.kind == NoteKind.CLEANING } }.maxOfOrNull { it.day.dayNumber },
+            diseaseCases = recs.sumOf { r -> r.notes.filter { it.kind == NoteKind.DISEASE }.sumOf { it.count } }
         )
     }
 
@@ -101,9 +110,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteCycle(c: Cycle) = viewModelScope.launch { dao.deleteCycle(c) }
 
-    fun saveDay(day: DayRecord, meds: List<Medicine>) = viewModelScope.launch {
+    fun saveDay(day: DayRecord, meds: List<Medicine>, notes: List<DayNote>) = viewModelScope.launch {
         val id = if (day.id == 0L) dao.insertDay(day) else { dao.updateDay(day); day.id }
         dao.clearMeds(id)
+        dao.clearNotes(id)
+        notes.forEach { dao.insertNote(it.copy(id = 0, dayId = id)) }
         meds.forEach { dao.insertMed(it.copy(id = 0, dayId = id)) }
     }
 }
