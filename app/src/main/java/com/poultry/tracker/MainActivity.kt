@@ -225,7 +225,7 @@ private fun StartCycleCard(onStart: (String, Int, Int) -> Unit, onCancel: (() ->
         Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Amber, Brown)), RoundedCornerShape(28.dp)).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(Icons.Rounded.EggAlt, null, tint = Color.White, modifier = Modifier.size(48.dp))
+        Image(androidx.compose.ui.res.painterResource(R.drawable.ic_logo), null, Modifier.size(56.dp))
         Text("بداية تربية جديدة", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text("سجّل مرة واحدة فقط، وبعدها الأيام تتحرك تلقائياً حتى البيع", color = Color.White.copy(.9f))
         Surface(shape = RoundedCornerShape(20.dp), color = Color.White) {
@@ -250,7 +250,7 @@ private fun Header(s: UiState, u: FeedUnit) {
     Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Amber, Brown)), RoundedCornerShape(28.dp)).padding(20.dp)) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.EggAlt, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Image(androidx.compose.ui.res.painterResource(R.drawable.ic_logo), null, Modifier.size(30.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(c.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Surface(shape = RoundedCornerShape(50), color = Color.White.copy(.25f)) {
