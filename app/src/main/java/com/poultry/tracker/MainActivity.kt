@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 
 private val Amber = Color(0xFFF59E0B)
 private val Green = Color(0xFF16A34A)
@@ -114,10 +115,19 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                     }
                 }
                 item {
-                    OutlinedButton({ vm.export(s.warehouse!!) }, Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(16.dp)) {
-                        Icon(Icons.Rounded.FileDownload, null); Spacer(Modifier.width(8.dp))
-                        Text("تصدير سيرورة عمل «${s.warehouse!!.name}» (Excel)")
+                    val scope = rememberCoroutineScope()
+                    Text("تصدير سيرورة عمل «${s.warehouse!!.name}»", fontSize = 13.sp, color = Color.Gray)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button({ scope.launch { runCatching { PdfReport.print(ctx, s.warehouse!!) } } },
+                            Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Red)) {
+                            Icon(Icons.Rounded.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text("تقرير PDF")
+                        }
+                        OutlinedButton({ vm.export(s.warehouse!!) }, Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(16.dp)) {
+                            Icon(Icons.Rounded.TableChart, null, tint = Green); Spacer(Modifier.width(6.dp)); Text("Excel")
+                        }
                     }
                 }
                 items(s.items, key = { it.dayNumber }) { d ->
