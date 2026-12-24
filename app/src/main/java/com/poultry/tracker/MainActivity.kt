@@ -430,6 +430,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 Section(Icons.Rounded.Grass, "الأكل (${u.label})", Amber)
                 UnitSelector(u, switchUnit)
                 Field("الأكل الذي انتهى اليوم", feedUsed, { feedUsed = it }, Icons.Rounded.RestaurantMenu, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                BagButtons(u, feedUsed) { feedUsed = it }
                 IconLine(Icons.Rounded.Inventory2, "المخزون بعد اليوم: ${fmt(u.fromKg(feedAfter))} ${u.short}",
                     if (feedAfter <= 0) Red else Green)
 
@@ -575,6 +576,25 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
     }
 }
 
+/** أزرار سريعة للأكياس: كيس كامل أو نصف كيس، تُضاف للقيمة بالوحدة المختارة */
+@Composable
+private fun BagButtons(u: FeedUnit, value: String, onChange: (String) -> Unit) {
+    val bag = FeedUnit.BAG.kg
+    fun add(kg: Double) = onChange(fmt(((value.toDoubleOrNull() ?: 0.0) + u.fromKg(kg)).coerceAtLeast(0.0)))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        AssistChip({ add(bag / 2) }, { Text("+ ½ كيس") }, Modifier.weight(1f),
+            leadingIcon = { Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp)) })
+        AssistChip({ add(bag) }, { Text("+ 1 كيس") }, Modifier.weight(1f),
+            leadingIcon = { Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp)) })
+        AssistChip({ add(-bag / 2) }, { Text("− ½") }, Modifier.weight(0.7f))
+        IconButton({ onChange("0") }) { Icon(Icons.Rounded.Backspace, "مسح", tint = Red) }
+    }
+    value.toDoubleOrNull()?.takeIf { it > 0 }?.let { v ->
+        val bags = u.toKg(v) / bag
+        Text("= ${fmt(Math.round(bags * 100) / 100.0)} كيس (${fmt(u.toKg(v))} كغ)", fontSize = 12.sp, color = Color.Gray)
+    }
+}
+
 /** بطاقة المخزون: العلف، الغاز، والأدوية — مع تقدير النفاد */
 @Composable
 private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, onHistory: () -> Unit) {
@@ -613,10 +633,25 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
                     Text(qty, fontWeight = FontWeight.Bold, color = if (line.isLow && line.received > 0) Red else Color.Black)
                 }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("تسجيل توصيل", fontSize = 13.sp, color = Color.Gray)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StockKind.entries.filter { it != StockKind.GAS || s.warehouse?.cityGas != true }.forEach { k ->
-                    FilledTonalButton({ onDeliver(k) }, shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Rounded.LocalShipping, null, modifier = Modifier.size(18.dp)); Text(" توصيل ${k.label}")
+                    val (icon, color) = when (k) {
+                        StockKind.FEED -> Icons.Rounded.Grass to Amber
+                        StockKind.GAS -> Icons.Rounded.LocalFireDepartment to Orange
+                        StockKind.MEDICINE -> Icons.Rounded.Medication to Purple
+                    }
+                    Surface(onClick = { onDeliver(k) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp),
+                        color = color.copy(.12f)) {
+                        Column(Modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(contentAlignment = Alignment.BottomEnd) {
+                                Icon(icon, null, tint = color, modifier = Modifier.size(28.dp))
+                                Icon(Icons.Rounded.AddCircle, null, tint = color, modifier = Modifier.size(14.dp))
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(when (k) { StockKind.FEED -> "علف"; StockKind.GAS -> "غاز"; StockKind.MEDICINE -> "دواء" },
+                                fontWeight = FontWeight.Bold, color = color)
+                        }
                     }
                 }
             }
@@ -652,6 +687,7 @@ private fun DeliveryDialog(
                     StockKind.FEED -> {
                         UnitSelector(fu) { nu -> qty.toDoubleOrNull()?.let { qty = fmt(nu.fromKg(fu.toKg(it))) }; fu = nu }
                         Field("الكمية (${fu.label})", qty, { qty = it }, Icons.Rounded.Grass, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                        BagButtons(fu, qty) { qty = it }
                         qty.toDoubleOrNull()?.takeIf { fu != FeedUnit.KG }?.let { Text("= ${fmt(fu.toKg(it))} كغ", color = Color.Gray, fontSize = 12.sp) }
                     }
                     StockKind.GAS -> Field("عدد الاسطوانات الممتلئة", qty, { qty = it }, Icons.Rounded.LocalFireDepartment, Modifier.fillMaxWidth())
