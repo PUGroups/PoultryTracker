@@ -14,11 +14,25 @@ data class DayItem(
     val date: String,
     val record: DayWithMeds?,
     val birdsStart: Int,       // العدد في بداية اليوم
-    val birdsRemaining: Int,   // المتبقي بعد الميت
-    val feedCarried: Double    // الأكل المتبقي من اليوم السابق
+    val birdsRemaining: Int    // المتبقي بعد الميت
 ) {
     val label get() = birdLabel(dayNumber)
     val isVaccineDay get() = dayNumber in VACCINE_DAYS
+}
+
+/** سطر مخزون: ما وصل − ما استُهلك، مع تقدير الأيام المتبقية */
+data class StockLine(
+    val kind: StockKind,
+    val name: String,
+    val unit: String,
+    val received: Double,
+    val used: Double,
+    val perDay: Double?        // معدل الاستهلاك اليومي الأخير
+) {
+    val stock get() = received - used
+    val daysLeft get() = perDay?.takeIf { it > 0 }?.let { (stock / it).coerceAtLeast(0.0) }
+    val isLow get() = stock <= 0.0001 || (daysLeft != null && daysLeft!! <= LOW_DAYS)
+    companion object { const val LOW_DAYS = 2.0 }
 }
 
 data class UiState(
@@ -31,8 +45,21 @@ data class UiState(
     val totalDead: Int = 0,
     val totalExpense: Double = 0.0,
     val totalFeed: Double = 0.0,
-    val totalGas: Int = 0
-)
+    val totalGas: Int = 0,
+    val litterBags: Int = 0,
+    val litterCost: Double = 0.0,
+    val lastCleaningDay: Int? = null,
+    val diseaseCases: Int = 0,
+    val stock: List<StockLine> = emptyList(),
+    val deliveries: List<Delivery> = emptyList()
+) {
+    val feedStock get() = stock.firstOrNull { it.kind == StockKind.FEED }
+    val gasStock get() = stock.firstOrNull { it.kind == StockKind.GAS }
+    val medStock get() = stock.filter { it.kind == StockKind.MEDICINE }
+    val lowStock get() = stock.filter { it.isLow && it.received > 0 }
+}
+
+private fun key(n: String) = n.trim().lowercase()
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -53,29 +80,68 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ages = cs.filter { it.isActive }.associate { it.warehouseId to it.age }
         Triple(UiState(warehouses = ws, warehouse = w, activeAges = ages), c, mine)
     }.flatMapLatest { (base, c, mine) ->
-        if (c == null) flowOf(base.copy(pastCycles = mine))
-        else dao.days(c.id).map { build(base, c, it, mine) }
+        val w = base.warehouse ?: return@flatMapLatest flowOf(base)
+        combine(dao.warehouseDays(w.id), dao.deliveries(w.id)) { allDays, dels ->
+            val stock = buildStock(w, c, allDays, dels)
+            if (c == null) base.copy(pastCycles = mine, stock = stock, deliveries = dels)
+            else build(base, c, allDays.filter { it.day.cycleId == c.id }, mine).copy(stock = stock, deliveries = dels)
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState())
 
     private fun build(base: UiState, c: Cycle, recs: List<DayWithMeds>, all: List<Cycle>): UiState {
         val byDay = recs.associateBy { it.day.dayNumber }
         var birds = c.initialBirds
-        var feed = 0.0
         val items = (1..c.age).map { n ->
             val r = byDay[n]
             val start = birds
             birds -= r?.day?.dead ?: 0
-            val carried = feed
-            if (r != null) feed = r.day.feedRemaining
-            DayItem(n, Dates.format(c.startEpochDay + n - 1), r, start, birds, carried)
+            DayItem(n, Dates.format(c.startEpochDay + n - 1), r, start, birds)
         }.reversed()
         return base.copy(
             cycle = c, items = items, pastCycles = all.filter { it.id != c.id },
             totalDead = recs.sumOf { it.day.dead },
             totalExpense = recs.sumOf { it.day.expense },
             totalFeed = recs.sumOf { it.day.feedConsumed },
-            totalGas = recs.sumOf { it.day.gasCylinders }
+            totalGas = recs.sumOf { it.day.gasCylinders },
+            litterBags = recs.sumOf { r -> r.notes.filter { it.kind == NoteKind.LITTER }.sumOf { it.count } },
+            litterCost = recs.sumOf { r -> r.notes.filter { it.kind == NoteKind.LITTER }.sumOf { it.amount } },
+            lastCleaningDay = recs.filter { r -> r.notes.any { it.kind == NoteKind.CLEANING } }.maxOfOrNull { it.day.dayNumber },
+            diseaseCases = recs.sumOf { r -> r.notes.filter { it.kind == NoteKind.DISEASE }.sumOf { it.count } }
         )
+    }
+
+    /** المخزون = كل ما وصل للمستودع − كل ما استُهلك فيه (عبر كل الدورات) */
+    private fun buildStock(w: Warehouse, c: Cycle?, allDays: List<DayWithMeds>, dels: List<Delivery>): List<StockLine> {
+        val current = allDays.filter { it.day.cycleId == c?.id && c.isActive }
+        // آخر 3 أيام مسجّلة في الدورة الجارية لحساب المعدّل
+        val recent = current.sortedByDescending { it.day.dayNumber }.take(3)
+        fun recentAvg(sel: (DayWithMeds) -> Double): Double? =
+            if (recent.isEmpty()) null else recent.sumOf(sel) / recent.size
+
+        val lines = mutableListOf<StockLine>()
+        lines += StockLine(StockKind.FEED, "العلف", "كغ",
+            dels.filter { it.kind == StockKind.FEED }.sumOf { it.quantity },
+            allDays.sumOf { it.day.feedConsumed },
+            recentAvg { it.day.feedConsumed })
+
+        if (!w.cityGas) {
+            val gasUsedNow = current.sumOf { it.day.gasCylinders }
+            lines += StockLine(StockKind.GAS, "اسطوانات الغاز", "اسطوانة",
+                dels.filter { it.kind == StockKind.GAS }.sumOf { it.quantity },
+                allDays.sumOf { it.day.gasCylinders }.toDouble(),
+                if (c != null && c.isActive && gasUsedNow > 0) gasUsedNow.toDouble() / c.age else null)
+        }
+
+        val medDels = dels.filter { it.kind == StockKind.MEDICINE }.groupBy { key(it.itemName) }
+        val allMeds = allDays.flatMap { it.meds }.groupBy { key(it.name) }
+        medDels.forEach { (k, ds) ->
+            val used = allMeds[k]?.sumOf { it.consumed } ?: 0.0
+            val recentUse = recent.sumOf { r -> r.meds.filter { key(it.name) == k }.sumOf { it.consumed } }
+            lines += StockLine(StockKind.MEDICINE, ds.first().itemName.trim(), ds.first().unit,
+                ds.sumOf { it.quantity }, used,
+                if (recentUse > 0) recentUse / recent.size else null)
+        }
+        return lines
     }
 
     fun startCycle(name: String, startEpochDay: Long, birds: Int) = viewModelScope.launch {
@@ -83,10 +149,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         dao.insertCycle(Cycle(warehouseId = w.id, name = name, startEpochDay = startEpochDay, initialBirds = birds))
     }
 
-    fun addWarehouse(name: String) = viewModelScope.launch {
-        selectedId.value = dao.insertWarehouse(Warehouse(name = name))
+    fun export(w: Warehouse) = viewModelScope.launch {
+        runCatching { Exporter.exportWarehouse(getApplication(), w) }
     }
-    fun renameWarehouse(w: Warehouse, name: String) = viewModelScope.launch { dao.updateWarehouse(w.copy(name = name)) }
+
+    fun addDelivery(kind: StockKind, name: String, qty: Double, unit: String, price: Double, note: String) = viewModelScope.launch {
+        val w = state.value.warehouse ?: return@launch
+        dao.insertDelivery(Delivery(warehouseId = w.id, epochDay = Dates.todayEpoch(), kind = kind,
+            itemName = name, quantity = qty, unit = unit, price = price, note = note))
+    }
+    fun deleteDelivery(d: Delivery) = viewModelScope.launch { dao.deleteDelivery(d) }
+
+    fun addWarehouse(name: String, cityGas: Boolean) = viewModelScope.launch {
+        selectedId.value = dao.insertWarehouse(Warehouse(name = name, cityGas = cityGas))
+    }
+    fun updateWarehouse(w: Warehouse, name: String, cityGas: Boolean) = viewModelScope.launch {
+        dao.updateWarehouse(w.copy(name = name, cityGas = cityGas))
+    }
     fun deleteWarehouse(w: Warehouse) = viewModelScope.launch {
         dao.deleteWarehouse(w); if (selectedId.value == w.id) selectedId.value = null
     }
@@ -97,9 +176,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteCycle(c: Cycle) = viewModelScope.launch { dao.deleteCycle(c) }
 
-    fun saveDay(day: DayRecord, meds: List<Medicine>) = viewModelScope.launch {
+    fun saveDay(day: DayRecord, meds: List<Medicine>, notes: List<DayNote>) = viewModelScope.launch {
         val id = if (day.id == 0L) dao.insertDay(day) else { dao.updateDay(day); day.id }
         dao.clearMeds(id)
+        dao.clearNotes(id)
+        notes.forEach { dao.insertNote(it.copy(id = 0, dayId = id)) }
         meds.forEach { dao.insertMed(it.copy(id = 0, dayId = id)) }
     }
 }
