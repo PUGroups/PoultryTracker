@@ -15,6 +15,8 @@ android {
     }
     // توقيع ثابت: نفس المفتاح دائماً حتى يتم التحديث فوق النسخة القديمة دون تعارض
     val ksFile = System.getenv("KEYSTORE_FILE")
+    // في GitHub Actions يجب أن يكون التوقيع موجوداً، حتى لا يخرج ملف بتوقيع مختلف
+    if (System.getenv("CI") != null && ksFile == null) throw GradleException("مفتاح التوقيع غير موجود")
     signingConfigs {
         if (ksFile != null) create("release") {
             storeFile = file(ksFile)

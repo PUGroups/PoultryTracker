@@ -23,10 +23,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }
 
+      # مفتاح التوقيع الثابت (نفس المفتاح دائماً حتى يُثبَّت كل تحديث فوق السابق)
+      - name: Signing key
+        run: |
+          echo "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" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> $GITHUB_ENV
+
       - name: Build
         env:
-          # مفتاح التوقيع مرفوع داخل المستودع (مشروع مفتوح المصدر)
-          KEYSTORE_FILE: ${{ github.workspace }}/app/release.jks
           KEYSTORE_PASSWORD: poultry123
           KEY_ALIAS: poultry
           KEY_PASSWORD: poultry123
@@ -38,6 +42,9 @@ jobs:
             gradle assembleDebug --no-daemon
             cp app/build/outputs/apk/debug/app-debug.apk "PoultryTracker-$VERSION_NAME.apk"
           fi
+          # تأكد أن الملف موقّع بالمفتاح الثابت
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
+          $APKSIGNER verify --print-certs PoultryTracker-*.apk | grep -i "SHA-256 digest: eb59471af237a1c651e58f0b82d12cede7d232dc21effee9e341a4f6a92dea99"
 
       - uses: actions/upload-artifact@v4
         with:
