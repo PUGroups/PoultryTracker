@@ -2,6 +2,8 @@ package com.poultry.tracker
 
 import android.content.Context
 import androidx.room.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.Flow
 import java.text.SimpleDateFormat
 import java.util.*
