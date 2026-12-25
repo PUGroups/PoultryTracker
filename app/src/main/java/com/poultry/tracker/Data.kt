@@ -202,6 +202,9 @@ interface PoultryDao {
     @Query("SELECT * FROM deliveries WHERE warehouseId = :wid ORDER BY epochDay, id")
     suspend fun deliveriesOnce(wid: Long): List<Delivery>
     @Insert suspend fun insertDelivery(d: Delivery)
+    @Query("SELECT * FROM warehouses WHERE name = :name LIMIT 1") suspend fun warehouseByName(name: String): Warehouse?
+    @Query("SELECT * FROM cycles WHERE warehouseId = :wid AND startEpochDay = :start LIMIT 1") suspend fun cycleByStart(wid: Long, start: Long): Cycle?
+    @Query("DELETE FROM days WHERE cycleId = :cycleId AND dayNumber = :num") suspend fun deleteDayAt(cycleId: Long, num: Int)
     @Delete suspend fun deleteDelivery(d: Delivery)
     @Query("DELETE FROM day_notes WHERE dayId = :dayId") suspend fun clearNotes(dayId: Long)
 }

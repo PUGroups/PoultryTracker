@@ -83,6 +83,16 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     var delivering by remember { mutableStateOf<StockKind?>(null) }
     var historyOpen by remember { mutableStateOf(false) }
     var shortMode by remember { mutableStateOf(false) }
+    val importScope = rememberCoroutineScope()
+    var importMsg by remember { mutableStateOf<String?>(null) }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importScope.launch {
+            importMsg = runCatching { DataTransfer.import(ctx, uri) }.fold(
+                { r -> "تم استيراد «${r.warehouse}»: ${r.days} يوم، ${r.cycles} دورة جديدة، ${r.deliveries} توصيل جديد" },
+                { e -> "فشل الاستيراد: ${e.message}" })
+        }
+    }
+    val pickFile = { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*")) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("settings", 0) }
     var unit by remember { mutableStateOf(FeedUnit.from(prefs.getString("feedUnit", null))) }
@@ -98,6 +108,11 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                 onAdd = { whDialog = Warehouse(name = "") }, onEdit = { whDialog = it }) }
             if (s.warehouse == null) {
                 item { EmptyWarehouses { whDialog = Warehouse(name = "") } }
+                if (Role.isOwner) item {
+                    OutlinedButton(pickFile, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
+                        Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(8.dp)); Text("استيراد بيانات من العامل")
+                    }
+                }
             } else if (cycle == null || starting) {
                 item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }) }
                 item { StartCycleCard(onStart = { n, age, birds ->
@@ -135,6 +150,17 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                             Icon(Icons.Rounded.TableChart, null, tint = Green); Spacer(Modifier.width(6.dp)); Text("Excel")
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton({ scope.launch { runCatching { DataTransfer.export(ctx, s.warehouse!!) } } },
+                            Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
+                            Icon(Icons.Rounded.Upload, null); Spacer(Modifier.width(6.dp))
+                            Text(if (Role.isOwner) "تصدير البيانات" else "إرسال البيانات لصاحب العمل")
+                        }
+                        if (Role.isOwner) FilledTonalButton(pickFile, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
+                            Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(6.dp)); Text("استيراد بيانات")
+                        }
+                    }
                 }
                 items(s.items, key = { it.dayNumber }) { d ->
                     DayCard(d, unit, s.warehouse?.cityGas == true, isToday = cycle.isActive && d.dayNumber == cycle.age,
@@ -154,6 +180,13 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             onDismiss = { delivering = null; shortMode = false },
             onSave = { kind, name, q, un, p, n -> vm.addDelivery(kind, name, q, un, p, n); delivering = null; shortMode = false },
             stock = s.stock, startShortage = shortMode)
+    }
+    importMsg?.let { m ->
+        AlertDialog(onDismissRequest = { importMsg = null },
+            icon = { Icon(if (m.startsWith("فشل")) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle, null,
+                tint = if (m.startsWith("فشل")) Red else Green) },
+            title = { Text("الاستيراد") }, text = { Text(m) },
+            confirmButton = { TextButton({ importMsg = null }) { Text("حسناً") } })
     }
     if (historyOpen) DeliveriesDialog(s.deliveries, unit, onDismiss = { historyOpen = false }, onDelete = { vm.deleteDelivery(it) })
     if (editing != null && cycle != null) EditSheet(cycle, editing!!, unit, s, onDismiss = { editing = null },
