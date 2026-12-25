@@ -92,13 +92,27 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     var importMsg by remember { mutableStateOf<String?>(null) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importScope.launch {
-            importMsg = runCatching { DataTransfer.import(ctx, uri) }.fold(
+            importMsg = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DataTransfer.import(ctx, uri) } }.fold(
                 { r -> "تم استيراد «${r.warehouse}»: ${r.days} يوم، ${r.cycles} دورة جديدة، ${r.deliveries} توصيل جديد" +
                     r.warnings.joinToString("") { "\n\nتنبيه: $it" } },
                 { e -> "فشل الاستيراد: ${e.message}" })
         }
     }
     val pickFile = { importer.launch(arrayOf("*/*")) }
+    var restoreAsk by remember { mutableStateOf(false) }
+    val restorer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importScope.launch {
+            importMsg = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DataTransfer.restore(ctx, uri) } }.fold(
+                { r -> "تمت الاستعادة: ${r.warehouse}، ${r.cycles} دورة، ${r.days} يوم، ${r.deliveries} توصيل" },
+                { e -> "فشل الاستعادة: ${e.message}" })
+        }
+    }
+    val doBackup: () -> Unit = {
+        importScope.launch {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DataTransfer.backup(ctx) } }
+                .onFailure { importMsg = "فشل النسخ الاحتياطي: ${it.message}" }
+        }
+    }
     var pricesOpen by remember { mutableStateOf(false) }
     var pinOpen by remember { mutableStateOf(false) }
 
@@ -116,6 +130,10 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                 if (Role.isOwner) item {
                     OutlinedButton(pickFile, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
                         Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(8.dp)); Text("استيراد بيانات من العامل")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton({ restoreAsk = true }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
+                        Icon(Icons.Rounded.SettingsBackupRestore, null, tint = Orange); Spacer(Modifier.width(8.dp)); Text("استعادة نسخة احتياطية")
                     }
                 }
             } else if (cycle == null || starting) {
@@ -159,7 +177,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton({ scope.launch { runCatching { DataTransfer.export(ctx, s.warehouse!!) }
+                        FilledTonalButton({ scope.launch { runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DataTransfer.export(ctx, s.warehouse!!) } }
                                 .onFailure { importMsg = "فشل التصدير: ${it.message}" } } },
                             Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
                             Icon(Icons.Rounded.Upload, null); Spacer(Modifier.width(6.dp))
@@ -167,6 +185,17 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                         }
                         if (Role.isOwner) FilledTonalButton(pickFile, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
                             Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(6.dp)); Text("استيراد بيانات")
+                        }
+                    }
+                    if (Role.isOwner) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(doBackup, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
+                                Icon(Icons.Rounded.Backup, null, tint = Blue); Spacer(Modifier.width(6.dp)); Text("نسخة احتياطية")
+                            }
+                            OutlinedButton({ restoreAsk = true }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
+                                Icon(Icons.Rounded.SettingsBackupRestore, null, tint = Orange); Spacer(Modifier.width(6.dp)); Text("استعادة")
+                            }
                         }
                     }
                 }
@@ -199,7 +228,15 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             title = { Text("الاستيراد") }, text = { Text(m) },
             confirmButton = { TextButton({ importMsg = null }) { Text("حسناً") } })
     }
-    if (historyOpen) DeliveriesDialog(s.deliveries, unit, onDismiss = { historyOpen = false }, onDelete = { vm.deleteDelivery(it) })
+    if (historyOpen) DeliveriesDialog(s.deliveries, unit, onDismiss = { historyOpen = false }, onDelete = { vm.deleteDelivery(it) },
+        onConfirm = { d, q -> vm.confirmDelivery(d, q) })
+    if (restoreAsk) AlertDialog(onDismissRequest = { restoreAsk = false },
+        icon = { Icon(Icons.Rounded.Warning, null, tint = Orange) },
+        title = { Text("استعادة نسخة احتياطية") },
+        text = { Text("ستُستبدل كل البيانات الموجودة على هذا الهاتف بمحتوى النسخة الاحتياطية. يجب أن يكون الرمز هو نفس رمزك عند صنع النسخة.") },
+        confirmButton = { Button({ restoreAsk = false; restorer.launch(arrayOf("*/*")) },
+            colors = ButtonDefaults.buttonColors(containerColor = Orange)) { Text("اختيار الملف") } },
+        dismissButton = { TextButton({ restoreAsk = false }) { Text("إلغاء") } })
     if (editing != null && cycle != null) EditSheet(cycle, editing!!, unit, s, onDismiss = { editing = null },
         onSave = { day, meds, notes -> vm.saveDay(day, meds, notes); editing = null })
     if (selling && cycle != null) SellDialog(cycle, s.items.firstOrNull()?.birdsRemaining ?: 0,
@@ -807,6 +844,15 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
                 if (Role.isOwner) TextButton(onShortage) { Icon(Icons.Rounded.RemoveCircle, null, tint = Red, modifier = Modifier.size(18.dp)); Text(" ناقص", color = Red) }
                 TextButton(onHistory) { Icon(Icons.Rounded.History, null, modifier = Modifier.size(18.dp)); Text(" السجل") }
             }
+            val pending = s.deliveries.count { !it.confirmed }
+            if (pending > 0 && Role.isOwner) Surface(onClick = onHistory, shape = RoundedCornerShape(12.dp), color = Orange.copy(.12f)) {
+                Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.PendingActions, null, tint = Orange)
+                    Text("  $pending توصيل سجّله العامل بانتظار تأكيدك", color = Orange, fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Icon(Icons.Rounded.ChevronLeft, null, tint = Orange)
+                }
+            }
             if (s.lowStock.isNotEmpty()) Row(
                 Modifier.fillMaxWidth().background(Red.copy(.1f), RoundedCornerShape(12.dp)).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -949,8 +995,10 @@ private fun DeliveryDialog(
 
 /** سجل كل التوصيلات */
 @Composable
-private fun DeliveriesDialog(list: List<Delivery>, u: FeedUnit, onDismiss: () -> Unit, onDelete: (Delivery) -> Unit) {
+private fun DeliveriesDialog(list: List<Delivery>, u: FeedUnit, onDismiss: () -> Unit, onDelete: (Delivery) -> Unit,
+                             onConfirm: (Delivery, Double) -> Unit) {
     var confirm by remember { mutableStateOf<Delivery?>(null) }
+    var checking by remember { mutableStateOf<Delivery?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.History, null, tint = Brown) },
@@ -967,7 +1015,10 @@ private fun DeliveriesDialog(list: List<Delivery>, u: FeedUnit, onDismiss: () ->
                             Text("${dl.itemName}: $qty", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(Dates.format(dl.epochDay) + (if (dl.price > 0 && Role.isOwner) " · ${fmt(dl.price)} دج" else "") +
                                 (if (dl.note.isNotBlank()) " · ${dl.note}" else ""), fontSize = 12.sp, color = Color.Gray)
+                            if (!dl.confirmed) Text(if (Role.isOwner) "سجّله العامل · بانتظار تأكيدك" else "بانتظار تأكيد صاحب العمل",
+                                fontSize = 11.sp, color = Orange, fontWeight = FontWeight.SemiBold)
                         }
+                        if (!dl.confirmed && Role.isOwner) IconButton({ checking = dl }) { Icon(Icons.Rounded.FactCheck, "تأكيد", tint = Orange) }
                         if (!Role.isOwner) Unit
                         else if (confirm == dl) TextButton({ onDelete(dl); confirm = null }) { Text("تأكيد", color = Red) }
                         else IconButton({ confirm = dl }) { Icon(Icons.Rounded.Delete, null, tint = Red) }
@@ -977,6 +1028,33 @@ private fun DeliveriesDialog(list: List<Delivery>, u: FeedUnit, onDismiss: () ->
         },
         confirmButton = { TextButton(onDismiss) { Text("إغلاق") } }
     )
+    checking?.let { dl -> ConfirmDeliveryDialog(dl, u, onDismiss = { checking = null }) { q -> onConfirm(dl, q); checking = null } }
+}
+
+/** تأكيد توصيل العامل: يطابق صاحب العمل الكمية بما أرسله فعلاً */
+@Composable
+private fun ConfirmDeliveryDialog(dl: Delivery, u: FeedUnit, onDismiss: () -> Unit, onOk: (Double) -> Unit) {
+    val isFeed = dl.kind == StockKind.FEED
+    val shown = if (isFeed) u.fromKg(dl.quantity) else dl.quantity
+    val unitTxt = if (isFeed) u.short else dl.unit
+    var real by remember { mutableStateOf(fmt(shown)) }
+    val realStored = (real.toDoubleOrNull() ?: shown).let { if (isFeed) u.toKg(it) else it }
+    AlertDialog(onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.FactCheck, null, tint = Orange) },
+        title = { Text("تأكيد التوصيل") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${dl.itemName} · ${Dates.format(dl.epochDay)}", fontWeight = FontWeight.Bold)
+                Text("سجّل العامل: ${fmt(shown)} $unitTxt")
+                Field("الكمية التي أرسلتها فعلاً ($unitTxt)", real, { real = it }, dl.kind.icon(), Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                val diff = realStored - dl.quantity
+                if (kotlin.math.abs(diff) > 1e-6) IconLine(Icons.Rounded.Warning,
+                    if (diff > 0) "سجّل العامل أقل بـ ${fmt(if (isFeed) u.fromKg(diff) else diff)} $unitTxt — سيظهر كنقص في الجرد"
+                    else "سجّل العامل أكثر بـ ${fmt(if (isFeed) u.fromKg(-diff) else -diff)} $unitTxt", Red)
+            }
+        },
+        confirmButton = { Button({ onOk(realStored) }) { Text("تأكيد") } },
+        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
 }
 
 @Composable

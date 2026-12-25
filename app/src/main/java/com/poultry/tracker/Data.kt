@@ -73,6 +73,8 @@ object Prices {
     private fun key(k: StockKind, name: String) = "${k.name}|${if (k == StockKind.MEDICINE) name.trim().lowercase() else ""}"
     fun get(k: StockKind, name: String = ""): Double = prefs?.getFloat(key(k, name), 0f)?.toDouble() ?: 0.0
     fun set(k: StockKind, name: String, v: Double) { prefs?.edit()?.putFloat(key(k, name), v.toFloat())?.apply() }
+    fun all(): Map<String, Float> = prefs?.all?.mapNotNull { (k, v) -> (v as? Float)?.let { k to it } }?.toMap() ?: emptyMap()
+    fun restore(m: Map<String, Float>) { prefs?.edit()?.clear()?.apply { m.forEach { (k, v) -> putFloat(k, v) } }?.apply() }
     /** الثمن المحسوب لكمية من صنف (الكمية بوحدة التخزين) */
     fun costOf(k: StockKind, name: String, qty: Double): Double {
         val p = get(k, name); if (p <= 0) return 0.0
@@ -105,7 +107,8 @@ object Dates {
 data class Warehouse(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    @ColumnInfo(defaultValue = "0") val cityGas: Boolean = false   // غاز المدينة: لا حاجة لاسطوانات
+    @ColumnInfo(defaultValue = "0") val cityGas: Boolean = false,  // غاز المدينة: لا حاجة لاسطوانات
+    val uid: String? = java.util.UUID.randomUUID().toString()       // معرّف ثابت للمطابقة عند الاستيراد
 )
 
 /** أنواع المخزون التي تصل على دفعات */
@@ -129,7 +132,9 @@ data class Delivery(
     val quantity: Double,     // العلف بالكغ، الغاز بالعدد، الدواء بالغ أو المل
     val unit: String,
     val price: Double = 0.0,
-    val note: String = ""
+    val note: String = "",
+    @ColumnInfo(defaultValue = "1") val confirmed: Boolean = true,  // توصيل العامل بانتظار تأكيد صاحب العمل
+    val uid: String? = java.util.UUID.randomUUID().toString()
 )
 
 /** دورة تربية: تبدأ بتسجيل واحد وتنتهي عند البيع */
@@ -278,6 +283,10 @@ interface PoultryDao {
     suspend fun deliveriesOnce(wid: Long): List<Delivery>
     @Insert suspend fun insertDelivery(d: Delivery)
     @Update suspend fun updateDelivery(d: Delivery)
+    @Query("SELECT * FROM warehouses WHERE uid = :uid LIMIT 1") suspend fun warehouseByUid(uid: String): Warehouse?
+    @Query("SELECT * FROM warehouses") suspend fun warehousesOnce(): List<Warehouse>
+    @Query("SELECT photoPath FROM medicines WHERE dayId = :dayId AND photoPath IS NOT NULL") suspend fun medPhotos(dayId: Long): List<String>
+    @Query("SELECT photoPath FROM day_notes WHERE dayId = :dayId AND photoPath IS NOT NULL") suspend fun notePhotos(dayId: Long): List<String>
     @Query("SELECT * FROM deliveries WHERE price = 0 AND quantity > 0") suspend fun unpricedDeliveries(): List<Delivery>
     @Query("SELECT * FROM warehouses WHERE name = :name LIMIT 1") suspend fun warehouseByName(name: String): Warehouse?
     @Query("SELECT * FROM cycles WHERE warehouseId = :wid AND startEpochDay = :start LIMIT 1") suspend fun cycleByStart(wid: Long, start: Long): Cycle?
@@ -326,6 +335,17 @@ val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
     }
 }
 
+/** معرّفات ثابتة للمستودعات والتوصيلات + تأكيد التوصيلات */
+val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE warehouses ADD COLUMN uid TEXT")
+        db.execSQL("UPDATE warehouses SET uid = lower(hex(randomblob(16))) WHERE uid IS NULL")
+        db.execSQL("ALTER TABLE deliveries ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE deliveries ADD COLUMN uid TEXT")
+        db.execSQL("UPDATE deliveries SET uid = lower(hex(randomblob(16))) WHERE uid IS NULL")
+    }
+}
+
 /** عمود الطيور المفقودة */
 val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -333,7 +353,7 @@ val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
     }
 }
 
-@Database(entities = [Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 8)
+@Database(entities = [Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 9)
 @TypeConverters(Converters::class)
 abstract class PoultryDb : RoomDatabase() {
     abstract fun dao(): PoultryDao
@@ -341,7 +361,7 @@ abstract class PoultryDb : RoomDatabase() {
         @Volatile private var inst: PoultryDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c, PoultryDb::class.java, "poultry.db")
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .fallbackToDestructiveMigrationFrom(1, 2, 3).build().also { inst = it }
         }
     }

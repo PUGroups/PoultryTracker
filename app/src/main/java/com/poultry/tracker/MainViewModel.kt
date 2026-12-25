@@ -174,9 +174,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addDelivery(kind: StockKind, name: String, qty: Double, unit: String, price: Double, note: String) = viewModelScope.launch {
         val w = state.value.warehouse ?: return@launch
         dao.insertDelivery(Delivery(warehouseId = w.id, epochDay = Dates.todayEpoch(), kind = kind,
-            itemName = name, quantity = qty, unit = unit, price = price, note = note))
+            itemName = name, quantity = qty, unit = unit, price = price, note = note, confirmed = Role.isOwner))
     }
     fun deleteDelivery(d: Delivery) = viewModelScope.launch { dao.deleteDelivery(d) }
+
+    /** صاحب العمل يؤكد توصيل العامل، ويصحّح الكمية إن كان أرسل غيرها */
+    fun confirmDelivery(d: Delivery, realQty: Double) = viewModelScope.launch {
+        val price = if (realQty != d.quantity) Prices.costOf(d.kind, d.itemName, realQty).takeIf { it > 0 }
+            ?: if (d.quantity > 0) d.price * realQty / d.quantity else d.price else d.price
+        dao.updateDelivery(d.copy(quantity = realQty, price = price, confirmed = true))
+    }
 
     fun addWarehouse(name: String, cityGas: Boolean) = viewModelScope.launch {
         selectedId.value = dao.insertWarehouse(Warehouse(name = name, cityGas = cityGas))
@@ -196,6 +203,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveDay(day: DayRecord, meds: List<Medicine>, notes: List<DayNote>) = viewModelScope.launch {
         val id = if (day.id == 0L) dao.insertDay(day) else { dao.updateDay(day); day.id }
+        // حذف ملفات الصور التي لم تعد مستعملة
+        val keep = (meds.mapNotNull { it.photoPath } + notes.mapNotNull { it.photoPath }).toSet()
+        (dao.medPhotos(id) + dao.notePhotos(id)).filter { it !in keep }.forEach { java.io.File(it).delete() }
         dao.clearMeds(id)
         dao.clearNotes(id)
         notes.forEach { dao.insertNote(it.copy(id = 0, dayId = id)) }
