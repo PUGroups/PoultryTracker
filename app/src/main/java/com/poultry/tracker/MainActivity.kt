@@ -534,9 +534,17 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                         Field("المصابة", noteCount, { noteCount = it }, Icons.Rounded.Pets, Modifier.weight(1f))
                     }
                     NoteKind.CLEANING -> Field("نوع التنظيف", noteTitle, { noteTitle = it }, Icons.Rounded.CleaningServices, Modifier.fillMaxWidth(), KeyboardType.Text)
-                    NoteKind.LITTER -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Field("عدد الأكياس", noteCount, { noteCount = it }, Icons.Rounded.Forest, Modifier.weight(1f))
-                        Field("الثمن (دج)", noteAmount, { noteAmount = it }, Icons.Rounded.Payments, Modifier.weight(1f), KeyboardType.Decimal)
+                    NoteKind.LITTER, NoteKind.STRAW -> {
+                        val sk = if (noteKind == NoteKind.LITTER) StockKind.LITTER else StockKind.STRAW
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (sk == StockKind.LITTER) "أكياس فُرشت اليوم" else "قطع تبن فُرشت اليوم", Modifier.weight(1f))
+                            FilledTonalIconButton({ noteCount = ((noteCount.toIntOrNull() ?: 0) - 1).coerceAtLeast(0).toString() }) { Icon(Icons.Rounded.Remove, null) }
+                            Text(noteCount.ifEmpty { "0" }, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp))
+                            FilledIconButton({ noteCount = ((noteCount.toIntOrNull() ?: 0) + 1).toString() }) { Icon(Icons.Rounded.Add, null) }
+                        }
+                        val left = (s.stockOf(sk)?.stock ?: 0.0) - (noteCount.toIntOrNull() ?: 0) -
+                            notes.filter { it.kind == noteKind }.sumOf { it.count } + (item.record?.notes?.filter { it.kind == noteKind }?.sumOf { it.count } ?: 0)
+                        IconLine(Icons.Rounded.Inventory2, "المتبقي في المخزون: ${fmt(left)} ${sk.unit}", if (left <= 0) Red else Green)
                     }
                     NoteKind.OBSERVATION -> {}
                 }
@@ -555,7 +563,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 OutlinedButton(onClick = {
                     val valid = when (noteKind) {
                         NoteKind.DISEASE, NoteKind.CLEANING -> noteTitle.isNotBlank()
-                        NoteKind.LITTER -> (noteCount.toIntOrNull() ?: 0) > 0
+                        NoteKind.LITTER, NoteKind.STRAW -> (noteCount.toIntOrNull() ?: 0) > 0
                         NoteKind.OBSERVATION -> noteText.isNotBlank() || notePhoto != null
                     }
                     if (valid) {
@@ -624,11 +632,7 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
                     color = Red, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             }
             s.stock.forEach { line ->
-                val (icon, color) = when (line.kind) {
-                    StockKind.FEED -> Icons.Rounded.Grass to Amber
-                    StockKind.GAS -> Icons.Rounded.LocalFireDepartment to Orange
-                    StockKind.MEDICINE -> Icons.Rounded.Medication to Purple
-                }
+                val icon = line.kind.icon(); val color = line.kind.color()
                 val qty = if (line.kind == StockKind.FEED) "${fmt(u.fromKg(line.stock))} ${u.short}" else "${fmt(line.stock)} ${line.unit}"
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(36.dp).background(color.copy(.12f), CircleShape), contentAlignment = Alignment.Center) {
@@ -644,13 +648,10 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
                 }
             }
             Text("تسجيل توصيل", fontSize = 13.sp, color = Color.Gray)
+            StockKind.entries.filter { it != StockKind.GAS || s.warehouse?.cityGas != true }.chunked(3).forEach { rowKinds ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StockKind.entries.filter { it != StockKind.GAS || s.warehouse?.cityGas != true }.forEach { k ->
-                    val (icon, color) = when (k) {
-                        StockKind.FEED -> Icons.Rounded.Grass to Amber
-                        StockKind.GAS -> Icons.Rounded.LocalFireDepartment to Orange
-                        StockKind.MEDICINE -> Icons.Rounded.Medication to Purple
-                    }
+                rowKinds.forEach { k ->
+                    val icon = k.icon(); val color = k.color()
                     Surface(onClick = { onDeliver(k) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp),
                         color = color.copy(.12f)) {
                         Column(Modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -658,11 +659,12 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
                             Spacer(Modifier.height(4.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.Add, null, tint = color, modifier = Modifier.size(16.dp))
-                                Text(when (k) { StockKind.FEED -> "علف"; StockKind.GAS -> "غاز"; StockKind.MEDICINE -> "دواء" },
-                                    fontWeight = FontWeight.Bold, color = color)
+                                Text(k.short, fontWeight = FontWeight.Bold, color = color)
                             }
                         }
                     }
+                }
+                repeat(3 - rowKinds.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -701,6 +703,8 @@ private fun DeliveryDialog(
                         qty.toDoubleOrNull()?.takeIf { fu != FeedUnit.KG }?.let { Text("= ${fmt(fu.toKg(it))} كغ", color = Color.Gray, fontSize = 12.sp) }
                     }
                     StockKind.GAS -> Field("عدد الاسطوانات الممتلئة", qty, { qty = it }, Icons.Rounded.LocalFireDepartment, Modifier.fillMaxWidth())
+                    StockKind.LITTER -> Field("عدد أكياس النجارة", qty, { qty = it }, Icons.Rounded.Forest, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                    StockKind.STRAW -> Field("عدد قطع التبن", qty, { qty = it }, Icons.Rounded.Agriculture, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                     StockKind.MEDICINE -> {
                         Field("اسم الدواء", medName, { medName = it }, Icons.Rounded.Medication, Modifier.fillMaxWidth(), KeyboardType.Text)
                         if (medNames.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -724,6 +728,7 @@ private fun DeliveryDialog(
                 when (kind) {
                     StockKind.FEED -> onSave(kind, "العلف", fu.toKg(q), "كغ", price.toDoubleOrNull() ?: 0.0, note.trim())
                     StockKind.GAS -> onSave(kind, "اسطوانة غاز", q, "اسطوانة", price.toDoubleOrNull() ?: 0.0, note.trim())
+                    StockKind.LITTER, StockKind.STRAW -> onSave(kind, kind.label, q, kind.unit, price.toDoubleOrNull() ?: 0.0, note.trim())
                     StockKind.MEDICINE -> onSave(kind, medName.trim(), q, medUnit, price.toDoubleOrNull() ?: 0.0, note.trim())
                 }
             }) { Text("حفظ التوصيل") }
@@ -746,11 +751,7 @@ private fun DeliveriesDialog(list: List<Delivery>, u: FeedUnit, onDismiss: () ->
                 items(list, key = { it.id }) { dl ->
                     val qty = if (dl.kind == StockKind.FEED) "${fmt(u.fromKg(dl.quantity))} ${u.short}" else "${fmt(dl.quantity)} ${dl.unit}"
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(when (dl.kind) {
-                            StockKind.FEED -> Icons.Rounded.Grass
-                            StockKind.GAS -> Icons.Rounded.LocalFireDepartment
-                            StockKind.MEDICINE -> Icons.Rounded.Medication
-                        }, null, tint = Brown)
+                        Icon(dl.kind.icon(), null, tint = dl.kind.color())
                         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                             Text("${dl.itemName}: $qty", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(Dates.format(dl.epochDay) + (if (dl.price > 0) " · ${fmt(dl.price)} دج" else "") +
@@ -852,6 +853,23 @@ private fun NoteKind.icon(): ImageVector = when (this) {
     NoteKind.OBSERVATION -> Icons.Rounded.Visibility
     NoteKind.CLEANING -> Icons.Rounded.CleaningServices
     NoteKind.LITTER -> Icons.Rounded.Forest
+    NoteKind.STRAW -> Icons.Rounded.Agriculture
+}
+
+private fun StockKind.icon(): ImageVector = when (this) {
+    StockKind.FEED -> Icons.Rounded.Grass
+    StockKind.GAS -> Icons.Rounded.LocalFireDepartment
+    StockKind.MEDICINE -> Icons.Rounded.Medication
+    StockKind.LITTER -> Icons.Rounded.Forest
+    StockKind.STRAW -> Icons.Rounded.Agriculture
+}
+
+private fun StockKind.color(): Color = when (this) {
+    StockKind.FEED -> Amber
+    StockKind.GAS -> Orange
+    StockKind.MEDICINE -> Purple
+    StockKind.LITTER -> Color(0xFF92400E)
+    StockKind.STRAW -> Color(0xFFCA8A04)
 }
 
 private fun NoteKind.color(): Color = when (this) {
@@ -859,6 +877,7 @@ private fun NoteKind.color(): Color = when (this) {
     NoteKind.OBSERVATION -> Blue
     NoteKind.CLEANING -> Color(0xFF0891B2)
     NoteKind.LITTER -> Color(0xFF92400E)
+    NoteKind.STRAW -> Color(0xFFCA8A04)
 }
 
 fun noteText(n: DayNote): String = buildString {
@@ -866,6 +885,7 @@ fun noteText(n: DayNote): String = buildString {
         NoteKind.DISEASE -> { append("مرض: ${n.title}"); if (n.count > 0) append(" — ${n.count} مصابة") }
         NoteKind.CLEANING -> append("تنظيف: ${n.title}")
         NoteKind.LITTER -> { append("نجارة: ${n.count} كيس"); if (n.amount > 0) append(" — ${fmt(n.amount)} دج") }
+        NoteKind.STRAW -> append("تبن: ${n.count} قطعة")
         NoteKind.OBSERVATION -> append("ملاحظة")
     }
     if (n.note.isNotBlank()) append(if (n.kind == NoteKind.OBSERVATION) ": ${n.note}" else " · ${n.note}")

@@ -98,6 +98,10 @@ object Exporter {
         row("العلف (كغ)", dels.filter { it.kind == StockKind.FEED }.sumOf { it.quantity } - allDays.sumOf { it.day.feedConsumed })
         if (!w.cityGas) row("اسطوانات الغاز الممتلئة",
             dels.filter { it.kind == StockKind.GAS }.sumOf { it.quantity } - allDays.sumOf { it.day.gasCylinders })
+        listOf(StockKind.LITTER to NoteKind.LITTER, StockKind.STRAW to NoteKind.STRAW).forEach { (k, nk) ->
+            val got = dels.filter { it.kind == k }.sumOf { it.quantity }
+            if (got > 0) row("${k.label} (${k.unit})", got - allDays.flatMap { it.notes }.filter { it.kind == nk }.sumOf { it.count })
+        }
         dels.filter { it.kind == StockKind.MEDICINE }.groupBy { it.itemName.trim().lowercase() }.forEach { (k, ds) ->
             val used = allDays.flatMap { it.meds }.filter { it.name.trim().lowercase() == k }.sumOf { it.consumed }
             row(ds.first().itemName, "${num(ds.sumOf { it.quantity } - used)} ${ds.first().unit}")

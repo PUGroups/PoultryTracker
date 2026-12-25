@@ -27,7 +27,10 @@ data class Warehouse(
 )
 
 /** أنواع المخزون التي تصل على دفعات */
-enum class StockKind(val label: String) { FEED("العلف"), GAS("اسطوانات الغاز"), MEDICINE("الدواء") }
+enum class StockKind(val label: String, val short: String, val unit: String) {
+    FEED("العلف", "علف", "كغ"), GAS("اسطوانات الغاز", "غاز", "اسطوانة"), MEDICINE("الدواء", "دواء", "غ"),
+    LITTER("نجارة الحطب", "نجارة", "كيس"), STRAW("التبن", "تبن", "قطعة")
+}
 
 /** توصيل دفعة (علف، غاز، دواء) — المخزون للمستودع وينتقل الباقي بين الدورات */
 @Entity(
@@ -117,7 +120,7 @@ data class Medicine(
 
 /** أنواع ملاحظات اليوم */
 enum class NoteKind(val label: String) {
-    DISEASE("مرض"), OBSERVATION("ملاحظة على الطيور"), CLEANING("تنظيف"), LITTER("نجارة الحطب")
+    DISEASE("مرض"), OBSERVATION("ملاحظة على الطيور"), CLEANING("تنظيف"), LITTER("نجارة الحطب"), STRAW("التبن")
 }
 
 val DISEASES = listOf("نيوكاسل", "كوكسيديا", "غامبورو", "التهاب الشعب الهوائية", "زكام تنفسي (CRD)",

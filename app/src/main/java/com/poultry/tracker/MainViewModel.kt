@@ -56,6 +56,7 @@ data class UiState(
     val feedStock get() = stock.firstOrNull { it.kind == StockKind.FEED }
     val gasStock get() = stock.firstOrNull { it.kind == StockKind.GAS }
     val medStock get() = stock.filter { it.kind == StockKind.MEDICINE }
+    fun stockOf(k: StockKind) = stock.firstOrNull { it.kind == k }
     val lowStock get() = stock.filter { it.isLow && it.received > 0 }
 }
 
@@ -130,6 +131,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 dels.filter { it.kind == StockKind.GAS }.sumOf { it.quantity },
                 allDays.sumOf { it.day.gasCylinders }.toDouble(),
                 if (c != null && c.isActive && gasUsedNow > 0) gasUsedNow.toDouble() / c.age else null)
+        }
+
+        // النجارة والتبن: ما وصل − ما فُرش (من ملاحظات اليوم)
+        listOf(StockKind.LITTER to NoteKind.LITTER, StockKind.STRAW to NoteKind.STRAW).forEach { (sk, nk) ->
+            val recentUse = recent.sumOf { r -> r.notes.filter { it.kind == nk }.sumOf { it.count } }
+            lines += StockLine(sk, sk.label, sk.unit,
+                dels.filter { it.kind == sk }.sumOf { it.quantity },
+                allDays.sumOf { r -> r.notes.filter { it.kind == nk }.sumOf { it.count } }.toDouble(),
+                if (recentUse > 0) recentUse.toDouble() / recent.size else null)
         }
 
         val medDels = dels.filter { it.kind == StockKind.MEDICINE }.groupBy { key(it.itemName) }

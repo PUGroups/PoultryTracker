@@ -36,6 +36,11 @@ object PdfReport {
     private const val AMBER = "#F59E0B"; private const val BROWN = "#B45309"; private const val GREEN = "#16A34A"
     private const val RED = "#DC2626"; private const val BLUE = "#2563EB"; private const val PURPLE = "#7C3AED"
     private const val ORANGE = "#EA580C"; private const val CYAN = "#0891B2"; private const val WOOD = "#92400E"
+    private const val STRAW = "#CA8A04"
+    private fun sk(k: StockKind) = when (k) {
+        StockKind.FEED -> I_GRASS to AMBER; StockKind.GAS -> I_FIRE to ORANGE; StockKind.MEDICINE -> I_PILL to PURPLE
+        StockKind.LITTER -> I_TREE to WOOD; StockKind.STRAW -> I_GRASS to STRAW
+    }
 
     private fun icon(path: String, color: String, size: Int = 22) =
         """<svg width="$size" height="$size" viewBox="0 0 24 24"><path fill="$color" d="$path"/></svg>"""
@@ -148,6 +153,14 @@ td.txt { text-align:right; }
             val g = dels.filter { it.kind == StockKind.GAS }.sumOf { it.quantity } - allDays.sumOf { it.day.gasCylinders }
             sb.append(kpi(I_FIRE, ORANGE, "اسطوانات ممتلئة", n(g)))
         }
+        listOf(StockKind.LITTER to NoteKind.LITTER, StockKind.STRAW to NoteKind.STRAW).forEach { (k, nk) ->
+            val got = dels.filter { it.kind == k }.sumOf { it.quantity }
+            if (got > 0) {
+                val left = got - allDays.flatMap { it.notes }.filter { it.kind == nk }.sumOf { it.count }
+                val (p, col) = sk(k)
+                sb.append(kpi(p, col, k.label, "${n(left)} ${k.unit}", if (left <= 0) "نفد" else ""))
+            }
+        }
         dels.filter { it.kind == StockKind.MEDICINE }.groupBy { it.itemName.trim().lowercase() }.forEach { (k, ds) ->
             val used = allDays.flatMap { it.meds }.filter { it.name.trim().lowercase() == k }.sumOf { it.consumed }
             val left = ds.sumOf { it.quantity } - used
@@ -183,6 +196,8 @@ td.txt { text-align:right; }
             sb.append(kpi(I_MONEY, GREEN, "مصروف العامل", "${n(expense)} دج"))
             sb.append(kpi(I_TREE, WOOD, "نجارة الحطب", "${litter.sumOf { it.count }} كيس",
                 if (litter.sumOf { it.amount } > 0) "${n(litter.sumOf { it.amount })} دج" else ""))
+            val straw = notes.filter { it.kind == NoteKind.STRAW }.sumOf { it.count }
+            if (straw > 0) sb.append(kpi(I_GRASS, STRAW, "التبن", "$straw قطعة"))
             sb.append(kpi(I_VIRUS, RED, "حالات مرض", "$sick"))
             if (!c.isActive) sb.append(kpi(I_MONEY, BLUE, "بيع ${c.soldCount}", "${n(c.soldAmount)} دج",
                 "الصافي ${n(c.soldAmount - expense - litter.sumOf { it.amount })} دج"))
@@ -217,7 +232,7 @@ td.txt { text-align:right; }
                 r.notes.forEach { nt ->
                     val (p, col) = when (nt.kind) {
                         NoteKind.DISEASE -> I_VIRUS to RED; NoteKind.OBSERVATION -> I_EYE to BLUE
-                        NoteKind.CLEANING -> I_CLEAN to CYAN; NoteKind.LITTER -> I_TREE to WOOD
+                        NoteKind.CLEANING -> I_CLEAN to CYAN; NoteKind.LITTER -> I_TREE to WOOD; NoteKind.STRAW -> I_GRASS to STRAW
                     }
                     chips.append("""<span class="chip" style="background:${col}1A;color:$col">${icon(p, col, 11)}${esc(noteText(nt))}</span>""")
                 }
@@ -234,7 +249,7 @@ td.txt { text-align:right; }
         if (dels.isNotEmpty()) {
             sb.append("""<div class="cycle"><h2>${icon(I_TRUCK, BROWN)} سجل التوصيلات</h2><div class="grid">""")
             dels.groupBy { it.kind to it.itemName.trim().lowercase() }.forEach { (key, ds) ->
-                val (p, col) = when (key.first) { StockKind.FEED -> I_GRASS to AMBER; StockKind.GAS -> I_FIRE to ORANGE; StockKind.MEDICINE -> I_PILL to PURPLE }
+                val (p, col) = sk(key.first)
                 val q = ds.sumOf { it.quantity }
                 val shown = if (key.first == StockKind.FEED) "${n(q / FeedUnit.BAG.kg)} كيس" else "${n(q)} ${ds.first().unit}"
                 sb.append(kpi(p, col, esc(ds.first().itemName) + " · ${ds.size} دفعة", shown,
