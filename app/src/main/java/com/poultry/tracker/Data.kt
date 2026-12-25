@@ -20,7 +20,25 @@ object Role {
     fun init(ctx: Context) {
         prefs = ctx.getSharedPreferences("role", Context.MODE_PRIVATE)
         isOwner = hasPin() && prefs!!.getBoolean("ownerDevice", false)
+        if (prefs!!.getString("installId", null) == null)
+            prefs!!.edit().putString("installId", java.util.UUID.randomUUID().toString()).apply()
+        Prices.init(ctx)
     }
+
+    // ---- مفتاح المزرعة: مشتق من رمز صاحب العمل، نفس الرمز = نفس المفتاح على كل الهواتف ----
+    private val FARM_SALT = "PoultryTracker-farm-v1".toByteArray()
+    private fun deriveKey(pin: String): String {
+        val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), FARM_SALT, 20000, 256)
+        val key = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).encoded
+        return android.util.Base64.encodeToString(key, android.util.Base64.NO_WRAP)
+    }
+    fun farmKey(): ByteArray? = prefs?.getString("farmKey", null)?.let { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }
+    val installId: String get() = prefs?.getString("installId", "") ?: ""
+    /** رقم تسلسلي لكل ملف بيانات يُرسل من هذا الهاتف */
+    fun nextSeq(): Long { val n = (prefs?.getLong("seq", 0) ?: 0) + 1; prefs?.edit()?.putLong("seq", n)?.apply(); return n }
+    /** آخر تثبيت ورقم تسلسلي استُورد لكل مستودع (لكشف حذف البيانات وإعادة التثبيت) */
+    fun lastImport(w: String): Pair<String?, Long> = prefs?.getString("imp_id_$w", null) to (prefs?.getLong("imp_seq_$w", 0) ?: 0)
+    fun saveImport(w: String, id: String, seq: Long) { prefs?.edit()?.putString("imp_id_$w", id)?.putLong("imp_seq_$w", seq)?.apply() }
     fun hasPin() = prefs?.contains("pinHash") == true
     private fun hash(pin: String, salt: String) = java.security.MessageDigest.getInstance("SHA-256")
         .digest((salt + pin).toByteArray()).joinToString("") { "%02x".format(it) }
@@ -30,19 +48,44 @@ object Role {
         if (hasPin() && !isOwner) return
         val salt = java.util.UUID.randomUUID().toString()
         prefs?.edit()?.putString("pinSalt", salt)?.putString("pinHash", hash(pin, salt))
-            ?.putBoolean("ownerDevice", rememberDevice)?.apply()
+            ?.putString("farmKey", deriveKey(pin))?.putBoolean("ownerDevice", rememberDevice)?.apply()
         isOwner = true
     }
     fun unlock(pin: String, rememberDevice: Boolean): Boolean {
         val p = prefs ?: return false
         val ok = hash(pin, p.getString("pinSalt", "") ?: "") == p.getString("pinHash", null)
-        if (ok) { isOwner = true; p.edit().putBoolean("ownerDevice", rememberDevice).apply() }
+        if (ok) { isOwner = true; p.edit().putBoolean("ownerDevice", rememberDevice).putString("farmKey", deriveKey(pin)).apply() }
         return ok
     }
     fun lock() { isOwner = false; prefs?.edit()?.putBoolean("ownerDevice", false)?.apply() }
 
     /** العامل يعدّل اليوم والأمس فقط */
     fun canEditDay(dayNumber: Int, age: Int) = isOwner || dayNumber >= age - 1
+}
+
+/**
+ * قائمة الأسعار (عند صاحب العمل): ثمن الوحدة لكل صنف.
+ * العلف: ثمن الكيس، الغاز: الاسطوانة، النجارة: الكيس، التبن: القطعة، الدواء: ثمن 1000 غ/مل.
+ */
+object Prices {
+    private var prefs: android.content.SharedPreferences? = null
+    fun init(ctx: Context) { prefs = ctx.getSharedPreferences("prices", Context.MODE_PRIVATE) }
+    private fun key(k: StockKind, name: String) = "${k.name}|${if (k == StockKind.MEDICINE) name.trim().lowercase() else ""}"
+    fun get(k: StockKind, name: String = ""): Double = prefs?.getFloat(key(k, name), 0f)?.toDouble() ?: 0.0
+    fun set(k: StockKind, name: String, v: Double) { prefs?.edit()?.putFloat(key(k, name), v.toFloat())?.apply() }
+    /** الثمن المحسوب لكمية من صنف (الكمية بوحدة التخزين) */
+    fun costOf(k: StockKind, name: String, qty: Double): Double {
+        val p = get(k, name); if (p <= 0) return 0.0
+        return when (k) {
+            StockKind.FEED -> qty / FeedUnit.BAG.kg * p
+            StockKind.MEDICINE -> qty / 1000.0 * p
+            else -> qty * p
+        }
+    }
+    fun unitLabel(k: StockKind) = when (k) {
+        StockKind.FEED -> "دج / كيس 50 كغ"; StockKind.GAS -> "دج / اسطوانة"; StockKind.MEDICINE -> "دج / 1000 غ أو مل"
+        StockKind.LITTER -> "دج / كيس"; StockKind.STRAW -> "دج / قطعة"
+    }
 }
 
 /** أدوات التاريخ: نعمل بـ "رقم اليوم منذ 1970" لتفادي مشاكل المناطق الزمنية */
@@ -234,6 +277,8 @@ interface PoultryDao {
     @Query("SELECT * FROM deliveries WHERE warehouseId = :wid ORDER BY epochDay, id")
     suspend fun deliveriesOnce(wid: Long): List<Delivery>
     @Insert suspend fun insertDelivery(d: Delivery)
+    @Update suspend fun updateDelivery(d: Delivery)
+    @Query("SELECT * FROM deliveries WHERE price = 0 AND quantity > 0") suspend fun unpricedDeliveries(): List<Delivery>
     @Query("SELECT * FROM warehouses WHERE name = :name LIMIT 1") suspend fun warehouseByName(name: String): Warehouse?
     @Query("SELECT * FROM cycles WHERE warehouseId = :wid AND startEpochDay = :start LIMIT 1") suspend fun cycleByStart(wid: Long, start: Long): Cycle?
     @Query("DELETE FROM days WHERE cycleId = :cycleId AND dayNumber = :num") suspend fun deleteDayAt(cycleId: Long, num: Int)

@@ -7,6 +7,9 @@ import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * ملف بيانات المستودع: العامل يصدّره ويرسله، وصاحب العمل يستورده في نسخته.
@@ -17,15 +20,35 @@ object DataTransfer {
     private const val FORMAT = "poultry-tracker"
     private const val VERSION = 1
 
-    data class Result(val warehouse: String, val cycles: Int, val days: Int, val deliveries: Int)
+    data class Result(val warehouse: String, val cycles: Int, val days: Int, val deliveries: Int, val warnings: List<String>)
+
+    // ---- تشفير بمفتاح المزرعة (AES-GCM): لا يُقرأ ولا يُعدَّل إلا برمز صاحب العمل ----
+    private const val ENC_FORMAT = "poultry-tracker-enc"
+    private fun b64(b: ByteArray) = android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP)
+    private fun unb64(s: String) = android.util.Base64.decode(s, android.util.Base64.NO_WRAP)
+
+    private fun encrypt(plain: String, key: ByteArray): String {
+        val iv = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+        return JSONObject().put("format", ENC_FORMAT).put("v", 1).put("iv", b64(iv))
+            .put("data", b64(c.doFinal(plain.toByteArray()))).toString()
+    }
+    private fun decrypt(wrapper: JSONObject, key: ByteArray): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, unb64(wrapper.getString("iv"))))
+        return String(c.doFinal(unb64(wrapper.getString("data"))))
+    }
 
     // ---------------- التصدير ----------------
     suspend fun export(ctx: Context, w: Warehouse) {
+        val key = Role.farmKey() ?: error("يجب أن يضع صاحب العمل الرمز على هذا الهاتف أولاً")
         val dao = PoultryDb.get(ctx).dao()
         val root = JSONObject()
             .put("format", FORMAT).put("version", VERSION)
             .put("exportedAt", Dates.format(Dates.todayEpoch()))
             .put("from", if (Role.isOwner) "owner" else "worker")
+            .put("installId", Role.installId).put("seq", Role.nextSeq())
             .put("warehouse", JSONObject().put("name", w.name).put("cityGas", w.cityGas))
 
         val cycles = JSONArray()
@@ -67,12 +90,12 @@ object DataTransfer {
 
         val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
         val safe = w.name.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifEmpty { "warehouse" }
-        val file = File(dir, "بيانات_${safe}_${Dates.format(Dates.todayEpoch())}.json")
-        file.writeText(root.toString(1))
+        val file = File(dir, "بيانات_${safe}_${Dates.format(Dates.todayEpoch())}.ptdata")
+        file.writeText(encrypt(root.toString(), key))
 
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
+            type = "application/octet-stream"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, "بيانات المستودع: ${w.name}")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -81,11 +104,36 @@ object DataTransfer {
     }
 
     // ---------------- الاستيراد ----------------
+    /** تطبيق قائمة الأسعار على كل التوصيلات التي بلا ثمن */
+    suspend fun applyPrices(ctx: Context): Int {
+        val dao = PoultryDb.get(ctx).dao(); var n = 0
+        dao.unpricedDeliveries().forEach { dl ->
+            val p = Prices.costOf(dl.kind, dl.itemName, dl.quantity)
+            if (p > 0) { dao.updateDelivery(dl.copy(price = p)); n++ }
+        }
+        return n
+    }
+
     suspend fun import(ctx: Context, uri: Uri): Result {
         val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             ?: error("تعذّر فتح الملف")
-        val root = JSONObject(text)
+        val wrapper = runCatching { JSONObject(text) }.getOrNull()
+        require(wrapper?.optString("format") == ENC_FORMAT) { "هذا ليس ملف بيانات محمياً من التطبيق" }
+        val key = Role.farmKey() ?: error("لا يوجد رمز صاحب العمل على هذا الهاتف")
+        val root = runCatching { JSONObject(decrypt(wrapper!!, key)) }.getOrElse {
+            error("الملف غير موثوق: صُنع برمز مختلف عن رمزك أو عُدِّل بعد إرساله")
+        }
         require(root.optString("format") == FORMAT) { "هذا ليس ملف بيانات الدواجن" }
+
+        // كشف حذف البيانات وإعادة التثبيت، أو إرسال ملف قديم
+        val warnings = mutableListOf<String>()
+        val wNameIn = root.getJSONObject("warehouse").getString("name")
+        val inst = root.optString("installId"); val seq = root.optLong("seq")
+        val (lastInst, lastSeq) = Role.lastImport(wNameIn)
+        if (lastInst != null && lastInst != inst)
+            warnings += "الملف من تثبيت جديد للتطبيق على هاتف العامل: ربما حُذفت البيانات وأُعيد إدخالها. راجع الأرقام."
+        else if (lastInst == inst && seq <= lastSeq)
+            warnings += "هذا الملف أقدم من آخر ملف استوردته من نفس الهاتف."
 
         val dao = PoultryDb.get(ctx).dao()
         val wj = root.getJSONObject("warehouse")
@@ -144,11 +192,14 @@ object DataTransfer {
             val dup = existing.any { it.epochDay == day && it.kind == kind &&
                 it.itemName.trim().equals(name.trim(), true) && kotlin.math.abs(it.quantity - q) < 1e-6 }
             if (!dup) {
+                val given = d.optDouble("price", 0.0)
+                val price = if (given > 0) given else if (q > 0) Prices.costOf(kind, name, q) else 0.0
                 dao.insertDelivery(Delivery(warehouseId = w.id, epochDay = day, kind = kind, itemName = name,
-                    quantity = q, unit = d.optString("unit"), price = d.optDouble("price", 0.0), note = d.optString("note")))
+                    quantity = q, unit = d.optString("unit"), price = price, note = d.optString("note")))
                 nDel++
             }
         }
-        return Result(wName, nCycles, nDays, nDel)
+        Role.saveImport(wName, inst, maxOf(seq, if (lastInst == inst) lastSeq else 0))
+        return Result(wName, nCycles, nDays, nDel, warnings)
     }
 }

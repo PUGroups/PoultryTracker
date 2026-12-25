@@ -93,11 +93,13 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importScope.launch {
             importMsg = runCatching { DataTransfer.import(ctx, uri) }.fold(
-                { r -> "تم استيراد «${r.warehouse}»: ${r.days} يوم، ${r.cycles} دورة جديدة، ${r.deliveries} توصيل جديد" },
+                { r -> "تم استيراد «${r.warehouse}»: ${r.days} يوم، ${r.cycles} دورة جديدة، ${r.deliveries} توصيل جديد" +
+                    r.warnings.joinToString("") { "\n\nتنبيه: $it" } },
                 { e -> "فشل الاستيراد: ${e.message}" })
         }
     }
-    val pickFile = { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*")) }
+    val pickFile = { importer.launch(arrayOf("*/*")) }
+    var pricesOpen by remember { mutableStateOf(false) }
     var pinOpen by remember { mutableStateOf(false) }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
@@ -117,7 +119,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                     }
                 }
             } else if (cycle == null || starting) {
-                item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }) }
+                item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }, onPrices = { pricesOpen = true }) }
                 if (!Role.isOwner) item { OwnerOnlyCard("بدء تربية جديدة يكون من صاحب العمل") { pinOpen = true } }
                 else item { StartCycleCard(onStart = { n, age, birds ->
                     vm.startCycle(n, Dates.todayEpoch() - (age - 1), birds); starting = false
@@ -125,7 +127,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             } else {
                 item { Header(s, unit) }
                 item { UnitSelector(unit, setUnit) }
-                item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }) }
+                item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }, onPrices = { pricesOpen = true }) }
                 item {
                     if (cycle.isActive && !Role.isOwner) Row(
                         Modifier.fillMaxWidth().background(Green.copy(.1f), RoundedCornerShape(16.dp)).padding(12.dp),
@@ -141,9 +143,10 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                 }
                 item {
                     val scope = rememberCoroutineScope()
-                    Text("تصدير سيرورة عمل «${s.warehouse!!.name}»", fontSize = 13.sp, color = Color.Gray)
+                    Text(if (Role.isOwner) "تصدير سيرورة عمل «${s.warehouse!!.name}»" else "إرسال سجل «${s.warehouse!!.name}» لصاحب العمل (ملف محمي برمزه)",
+                        fontSize = 13.sp, color = Color.Gray)
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (Role.isOwner) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button({ scope.launch { runCatching { PdfReport.print(ctx, s.warehouse!!) } } },
                             Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Red)) {
@@ -156,7 +159,8 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton({ scope.launch { runCatching { DataTransfer.export(ctx, s.warehouse!!) } } },
+                        FilledTonalButton({ scope.launch { runCatching { DataTransfer.export(ctx, s.warehouse!!) }
+                                .onFailure { importMsg = "فشل التصدير: ${it.message}" } } },
                             Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
                             Icon(Icons.Rounded.Upload, null); Spacer(Modifier.width(6.dp))
                             Text(if (Role.isOwner) "تصدير البيانات" else "إرسال البيانات لصاحب العمل")
@@ -186,6 +190,8 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             stock = s.stock, startShortage = shortMode)
     }
     if (pinOpen) PinDialog { pinOpen = false }
+    if (pricesOpen) PricesDialog(s.medStock.map { it.name }, onDismiss = { pricesOpen = false },
+        onApply = { importScope.launch { val n = DataTransfer.applyPrices(ctx); importMsg = "تم تسعير $n توصيل بلا ثمن" } })
     importMsg?.let { m ->
         AlertDialog(onDismissRequest = { importMsg = null },
             icon = { Icon(if (m.startsWith("فشل")) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle, null,
@@ -227,6 +233,36 @@ private fun WarehouseBar(s: UiState, onSelect: (Warehouse) -> Unit, onAdd: () ->
         }
         if (Role.isOwner) FilledTonalIconButton(onClick = onAdd) { Icon(Icons.Rounded.Add, "مستودع جديد") }
     }
+
+/** قائمة الأسعار: تُطبَّق تلقائياً على التوصيلات التي بلا ثمن */
+@Composable
+private fun PricesDialog(medNames: List<String>, onDismiss: () -> Unit, onApply: () -> Unit) {
+    val rows = listOf(StockKind.FEED to "", StockKind.GAS to "", StockKind.LITTER to "", StockKind.STRAW to "") +
+        medNames.map { StockKind.MEDICINE to it }
+    val values = remember { mutableStateMapOf<String, String>().apply {
+        rows.forEach { (k, n) -> Prices.get(k, n).takeIf { it > 0 }?.let { put("$k|$n", fmt(it)) } } } }
+    AlertDialog(onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Sell, null, tint = Brown) },
+        title = { Text("قائمة الأسعار") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("العامل لا يكتب الأثمان. ضع هنا ثمن الوحدة مرة واحدة، فيُحسب ثمن كل توصيل تلقائياً عند الاستيراد أو التسجيل.",
+                    fontSize = 12.sp, color = Color.Gray)
+                rows.forEach { (k, n) ->
+                    val id = "$k|$n"
+                    Field((if (k == StockKind.MEDICINE) n else k.label) + " — " + Prices.unitLabel(k), values[id] ?: "",
+                        { values[id] = it }, k.icon(), Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                }
+            }
+        },
+        confirmButton = {
+            Button({
+                rows.forEach { (k, n) -> Prices.set(k, n, values["$k|$n"]?.toDoubleOrNull() ?: 0.0) }
+                onApply(); onDismiss()
+            }) { Text("حفظ وتسعير التوصيلات") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
+}
 
 /** شريط الوضع الحالي: العامل أو صاحب العمل */
 @Composable
@@ -761,12 +797,13 @@ private fun BagButtons(u: FeedUnit, value: String, onChange: (String) -> Unit) {
 
 /** بطاقة المخزون: العلف، الغاز، والأدوية — مع تقدير النفاد */
 @Composable
-private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, onHistory: () -> Unit, onShortage: () -> Unit) {
+private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, onHistory: () -> Unit, onShortage: () -> Unit, onPrices: () -> Unit = {}) {
     ElevatedCard(shape = RoundedCornerShape(22.dp), colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Inventory, null, tint = Brown)
                 Text("  مخزون المستودع", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                if (Role.isOwner) TextButton(onPrices) { Icon(Icons.Rounded.Sell, null, modifier = Modifier.size(18.dp)); Text(" الأسعار") }
                 if (Role.isOwner) TextButton(onShortage) { Icon(Icons.Rounded.RemoveCircle, null, tint = Red, modifier = Modifier.size(18.dp)); Text(" ناقص", color = Red) }
                 TextButton(onHistory) { Icon(Icons.Rounded.History, null, modifier = Modifier.size(18.dp)); Text(" السجل") }
             }
@@ -897,10 +934,10 @@ private fun DeliveryDialog(
                 if (shortage) { price = ""; if (!note.startsWith("ناقص")) note = ("ناقص " + note).trim() }
                 if (q0 <= 0 || (kind == StockKind.MEDICINE && medName.isBlank())) return@Button
                 when (kind) {
-                    StockKind.FEED -> onSave(kind, "العلف", fu.toKg(q), "كغ", price.toDoubleOrNull() ?: 0.0, note.trim())
-                    StockKind.GAS -> onSave(kind, "اسطوانة غاز", q, "اسطوانة", price.toDoubleOrNull() ?: 0.0, note.trim())
-                    StockKind.LITTER, StockKind.STRAW -> onSave(kind, kind.label, q, kind.unit, price.toDoubleOrNull() ?: 0.0, note.trim())
-                    StockKind.MEDICINE -> onSave(kind, medName.trim(), q, medUnit, price.toDoubleOrNull() ?: 0.0, note.trim())
+                    StockKind.FEED -> onSave(kind, "العلف", fu.toKg(q), "كغ", price.toDoubleOrNull() ?: Prices.costOf(kind, "", fu.toKg(q)).takeIf { !shortage } ?: 0.0, note.trim())
+                    StockKind.GAS -> onSave(kind, "اسطوانة غاز", q, "اسطوانة", price.toDoubleOrNull() ?: Prices.costOf(kind, "", q).takeIf { !shortage } ?: 0.0, note.trim())
+                    StockKind.LITTER, StockKind.STRAW -> onSave(kind, kind.label, q, kind.unit, price.toDoubleOrNull() ?: Prices.costOf(kind, "", q).takeIf { !shortage } ?: 0.0, note.trim())
+                    StockKind.MEDICINE -> onSave(kind, medName.trim(), q, medUnit, price.toDoubleOrNull() ?: Prices.costOf(kind, medName, q).takeIf { !shortage } ?: 0.0, note.trim())
                 }
             }, colors = if (shortage) ButtonDefaults.buttonColors(containerColor = Red) else ButtonDefaults.buttonColors()) {
                 Text(if (shortage) "حفظ الناقص" else "حفظ التوصيل")
