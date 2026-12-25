@@ -82,6 +82,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     var whDialog by remember { mutableStateOf<Warehouse?>(null) }   // id=0 → جديد
     var delivering by remember { mutableStateOf<StockKind?>(null) }
     var historyOpen by remember { mutableStateOf(false) }
+    var shortMode by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("settings", 0) }
     var unit by remember { mutableStateOf(FeedUnit.from(prefs.getString("feedUnit", null))) }
@@ -98,14 +99,14 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             if (s.warehouse == null) {
                 item { EmptyWarehouses { whDialog = Warehouse(name = "") } }
             } else if (cycle == null || starting) {
-                item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }) }
+                item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }) }
                 item { StartCycleCard(onStart = { n, age, birds ->
                     vm.startCycle(n, Dates.todayEpoch() - (age - 1), birds); starting = false
                 }, onCancel = if (cycle != null) ({ starting = false }) else null) }
             } else {
                 item { Header(s, unit) }
                 item { UnitSelector(unit, setUnit) }
-                item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }) }
+                item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }) }
                 item {
                     if (cycle.isActive) Button({ selling = true }, Modifier.fillMaxWidth().height(50.dp),
                         shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) {
@@ -144,8 +145,9 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     }
     delivering?.let { k ->
         DeliveryDialog(k, unit, s.medStock.map { it.name }, cityGas = s.warehouse?.cityGas == true,
-            onDismiss = { delivering = null },
-            onSave = { kind, name, q, un, p, n -> vm.addDelivery(kind, name, q, un, p, n); delivering = null })
+            onDismiss = { delivering = null; shortMode = false },
+            onSave = { kind, name, q, un, p, n -> vm.addDelivery(kind, name, q, un, p, n); delivering = null; shortMode = false },
+            stock = s.stock, startShortage = shortMode)
     }
     if (historyOpen) DeliveriesDialog(s.deliveries, unit, onDismiss = { historyOpen = false }, onDelete = { vm.deleteDelivery(it) })
     if (editing != null && cycle != null) EditSheet(cycle, editing!!, unit, s, onDismiss = { editing = null },
@@ -273,7 +275,11 @@ private fun Header(s: UiState, u: FeedUnit) {
             Text("$remaining $label حيّة", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
             if (c.isActive) VACCINE_DAYS.firstOrNull { it >= c.age }?.let { v ->
                 IconLine(Icons.Rounded.Vaccines, if (v == c.age) "اليوم موعد الفكسين" else "الفكسين القادم: اليوم $v (بعد ${v - c.age} أيام)", Color.White)
-            } else IconLine(Icons.Rounded.Payments, "بيع ${c.soldCount} بمبلغ ${fmt(c.soldAmount)} دج — ${Dates.format(c.soldEpochDay!!)}", Color.White)
+            } else {
+                IconLine(Icons.Rounded.Payments, "بيع ${c.soldCount} بمبلغ ${fmt(c.soldAmount)} دج — ${Dates.format(c.soldEpochDay!!)}", Color.White)
+                val gap = c.saleGap(s.remaining)
+                if (gap != 0) IconLine(Icons.Rounded.SearchOff, if (gap > 0) "ناقص عند البيع: $gap طائر" else "زيادة عند البيع: ${-gap}", Color.White)
+            }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MiniStat("البداية", "${c.initialBirds}", Modifier.weight(1f))
@@ -283,6 +289,7 @@ private fun Header(s: UiState, u: FeedUnit) {
             }
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MiniStat("مفقود", "${s.totalMissing}", Modifier.weight(1f))
                 MiniStat("حالات مرض", "${s.diseaseCases}", Modifier.weight(1f))
                 MiniStat("آخر تنظيف", s.lastCleaningDay?.let { "يوم $it" } ?: "—", Modifier.weight(1f))
                 MiniStat("نجارة (كيس)", "${s.litterBags}", Modifier.weight(1f))
@@ -328,7 +335,7 @@ private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean,
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Stat(Icons.Rounded.Pets, "المتبقي", "${d.birdsRemaining}", Green, Modifier.weight(1f))
-                Stat(Icons.Rounded.HeartBroken, "الميت", "${r.dead}", Red, Modifier.weight(1f))
+                Stat(Icons.Rounded.HeartBroken, "الميت", "${r.dead}" + if (r.missing > 0) " +${r.missing}" else "", Red, Modifier.weight(1f))
                 Stat(Icons.Rounded.Grass, "أكل (${u.short})", fmt(u.fromKg(r.feedConsumed)), Amber, Modifier.weight(1f))
                 if (!cityGas) Stat(Icons.Rounded.LocalFireDepartment, "غاز انتهى", "${r.gasCylinders}", Orange, Modifier.weight(1f))
             }
@@ -380,6 +387,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
     }
     var gas by remember { mutableIntStateOf(d.gasCylinders) }
     var dead by remember { mutableStateOf("${d.dead}") }
+    var missing by remember { mutableStateOf(if (d.missing > 0) "${d.missing}" else "") }
     var expense by remember { mutableStateOf(fmt(d.expense)) }
     var note by remember { mutableStateOf(d.expenseNote) }
     val meds = remember { mutableStateListOf<Medicine>().apply { item.record?.meds?.let { addAll(it) } } }
@@ -423,7 +431,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
     // المخزون بعد هذا التعديل (نطرح القيمة القديمة ونضيف الجديدة)
     val feedAfter = (s.feedStock?.stock ?: 0.0) + d.feedConsumed - u.toKg(feedUsed.toDoubleOrNull() ?: 0.0)
     val gasAfter = (s.gasStock?.stock ?: 0.0) + d.gasCylinders - gas
-    val remainingBirds = item.birdsStart - (dead.toIntOrNull() ?: 0)
+    val remainingBirds = item.birdsStart - (dead.toIntOrNull() ?: 0) - (missing.toIntOrNull() ?: 0)
 
     Dialog(onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -444,7 +452,11 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
 
                 Section(Icons.Rounded.Pets, "القطيع ($label)", Green)
                 Text("العدد في بداية اليوم: ${item.birdsStart}", color = Color.Gray)
-                Field("الميت اليوم", dead, { dead = it }, Icons.Rounded.HeartBroken, Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("الميت اليوم", dead, { dead = it }, Icons.Rounded.HeartBroken, Modifier.weight(1f))
+                    Field("مفقود", missing, { missing = it }, Icons.Rounded.SearchOff, Modifier.weight(1f))
+                }
+                Text("المفقود: اختفى أو أكلته حيوانات", fontSize = 12.sp, color = Color.Gray)
                 Text("المتبقي الكلي: $remainingBirds $label", color = Green, fontWeight = FontWeight.Bold)
 
                 Section(Icons.Rounded.Grass, "الأكل (${u.label})", Amber)
@@ -593,7 +605,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 Button(onClick = {
                     onSave(d.copy(
                         feedConsumed = u.toKg(feedUsed.toDoubleOrNull() ?: 0.0),
-                        gasCylinders = if (cityGas) 0 else gas, dead = dead.toIntOrNull() ?: 0,
+                        gasCylinders = if (cityGas) 0 else gas, dead = dead.toIntOrNull() ?: 0, missing = missing.toIntOrNull() ?: 0,
                         expense = expense.toDoubleOrNull() ?: 0.0, expenseNote = note
                     ), meds.toList(), notes.toList())
                 }, Modifier.fillMaxWidth().height(52.dp).padding(top = 4.dp), shape = RoundedCornerShape(16.dp)) {
@@ -626,12 +638,13 @@ private fun BagButtons(u: FeedUnit, value: String, onChange: (String) -> Unit) {
 
 /** بطاقة المخزون: العلف، الغاز، والأدوية — مع تقدير النفاد */
 @Composable
-private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, onHistory: () -> Unit) {
+private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, onHistory: () -> Unit, onShortage: () -> Unit) {
     ElevatedCard(shape = RoundedCornerShape(22.dp), colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Inventory, null, tint = Brown)
                 Text("  مخزون المستودع", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                TextButton(onShortage) { Icon(Icons.Rounded.RemoveCircle, null, tint = Red, modifier = Modifier.size(18.dp)); Text(" ناقص", color = Red) }
                 TextButton(onHistory) { Icon(Icons.Rounded.History, null, modifier = Modifier.size(18.dp)); Text(" السجل") }
             }
             if (s.lowStock.isNotEmpty()) Row(
@@ -686,9 +699,12 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
 @Composable
 private fun DeliveryDialog(
     startKind: StockKind, startUnit: FeedUnit, medNames: List<String>, cityGas: Boolean, onDismiss: () -> Unit,
-    onSave: (StockKind, String, Double, String, Double, String) -> Unit
+    onSave: (StockKind, String, Double, String, Double, String) -> Unit,
+    stock: List<StockLine> = emptyList(), startShortage: Boolean = false
 ) {
     var kind by remember { mutableStateOf(startKind) }
+    var shortage by remember { mutableStateOf(startShortage) }
+    var actual by remember { mutableStateOf("") }
     var qty by remember { mutableStateOf("") }
     var fu by remember { mutableStateOf(startUnit) }
     var medName by remember { mutableStateOf("") }
@@ -697,10 +713,18 @@ private fun DeliveryDialog(
     var note by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.LocalShipping, null, tint = Brown) },
-        title = { Text("توصيل جديد") },
+        icon = { Icon(if (shortage) Icons.Rounded.RemoveCircle else Icons.Rounded.LocalShipping, null, tint = if (shortage) Red else Brown) },
+        title = { Text(if (shortage) "تسجيل ناقص" else "توصيل جديد") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!shortage, { shortage = false }, { Text("توصيل") },
+                        leadingIcon = { Icon(Icons.Rounded.LocalShipping, null, modifier = Modifier.size(18.dp)) })
+                    FilterChip(shortage, { shortage = true }, { Text("ناقص") },
+                        leadingIcon = { Icon(Icons.Rounded.RemoveCircle, null, tint = Red, modifier = Modifier.size(18.dp)) })
+                }
+                if (shortage) Text("علف أو دواء أو اسطوانات أو تبن أو نجارة ناقصة عن الحساب. يُخصم من المخزون ويظهر عند المراجعة.",
+                    fontSize = 12.sp, color = Color.Gray)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StockKind.entries.filter { it != StockKind.GAS || !cityGas }.forEach { k ->
                         FilterChip(kind == k, { kind = k }, { Text(k.label) })
@@ -728,21 +752,36 @@ private fun DeliveryDialog(
                         Text("مثال: علبة 500 غ أو قارورة 1000 مل", color = Color.Gray, fontSize = 12.sp)
                     }
                 }
+                if (shortage) {
+                    val line = stock.firstOrNull { it.kind == kind && (kind != StockKind.MEDICINE || it.name.equals(medName.trim(), true)) }
+                    if (line != null) {
+                        val sys = if (kind == StockKind.FEED) fu.fromKg(line.stock) else line.stock
+                        val un = if (kind == StockKind.FEED) fu.short else line.unit
+                        Text("حسب الحساب: ${fmt(sys)} $un", fontWeight = FontWeight.SemiBold)
+                        Field("أو أدخل الموجود فعلاً (جرد)", actual, { v ->
+                            actual = v; v.toDoubleOrNull()?.let { qty = fmt((sys - it).coerceAtLeast(0.0)) }
+                        }, Icons.Rounded.Inventory, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                    }
+                } else
                 Field("الثمن (دج، اختياري)", price, { price = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                 Field("ملاحظة (اختياري)", note, { note = it }, Icons.Rounded.Notes, Modifier.fillMaxWidth(), KeyboardType.Text)
             }
         },
         confirmButton = {
             Button({
-                val q = qty.toDoubleOrNull() ?: 0.0
-                if (q <= 0 || (kind == StockKind.MEDICINE && medName.isBlank())) return@Button
+                val q0 = qty.toDoubleOrNull() ?: 0.0
+                val q = if (shortage) -q0 else q0
+                if (shortage) { price = ""; if (!note.startsWith("ناقص")) note = ("ناقص " + note).trim() }
+                if (q0 <= 0 || (kind == StockKind.MEDICINE && medName.isBlank())) return@Button
                 when (kind) {
                     StockKind.FEED -> onSave(kind, "العلف", fu.toKg(q), "كغ", price.toDoubleOrNull() ?: 0.0, note.trim())
                     StockKind.GAS -> onSave(kind, "اسطوانة غاز", q, "اسطوانة", price.toDoubleOrNull() ?: 0.0, note.trim())
                     StockKind.LITTER, StockKind.STRAW -> onSave(kind, kind.label, q, kind.unit, price.toDoubleOrNull() ?: 0.0, note.trim())
                     StockKind.MEDICINE -> onSave(kind, medName.trim(), q, medUnit, price.toDoubleOrNull() ?: 0.0, note.trim())
                 }
-            }) { Text("حفظ التوصيل") }
+            }, colors = if (shortage) ButtonDefaults.buttonColors(containerColor = Red) else ButtonDefaults.buttonColors()) {
+                Text(if (shortage) "حفظ الناقص" else "حفظ التوصيل")
+            }
         },
         dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
     )
@@ -760,7 +799,8 @@ private fun DeliveriesDialog(list: List<Delivery>, u: FeedUnit, onDismiss: () ->
             if (list.isEmpty()) Text("لا توجد توصيلات بعد")
             else LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(list, key = { it.id }) { dl ->
-                    val qty = if (dl.kind == StockKind.FEED) "${fmt(u.fromKg(dl.quantity))} ${u.short}" else "${fmt(dl.quantity)} ${dl.unit}"
+                    val qty = (if (dl.quantity < 0) "ناقص " else "") +
+                        (if (dl.kind == StockKind.FEED) "${fmt(u.fromKg(kotlin.math.abs(dl.quantity)))} ${u.short}" else "${fmt(kotlin.math.abs(dl.quantity))} ${dl.unit}")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(dl.kind.icon(), null, tint = dl.kind.color())
                         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
@@ -789,6 +829,10 @@ private fun SellDialog(c: Cycle, remaining: Int, onDismiss: () -> Unit, onSell: 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("ستنتهي الدورة عند اليوم ${c.age} وتتوقف الأيام عن التحرك.")
+                Text("المتبقي حسب السجل: $remaining", fontWeight = FontWeight.SemiBold)
+                val gap = remaining - (count.toIntOrNull() ?: remaining)
+                if (gap != 0) IconLine(Icons.Rounded.SearchOff,
+                    if (gap > 0) "ناقص عند البيع: $gap طائر" else "زيادة عند البيع: ${-gap} طائر", if (gap > 0) Red else Blue)
                 Field("عدد المُباع", count, { count = it }, Icons.Rounded.Pets, Modifier.fillMaxWidth())
                 Field("المبلغ الإجمالي (دج)", amount, { amount = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
             }

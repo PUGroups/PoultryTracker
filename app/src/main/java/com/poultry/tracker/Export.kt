@@ -28,19 +28,21 @@ object Exporter {
             val days = dao.daysOnce(c.id).associateBy { it.day.dayNumber }
             row("الدورة", c.name, "البداية", Dates.format(c.startEpochDay), "عدد الكتاكيت", c.initialBirds,
                 "الحالة", if (c.isActive) "جارية" else "مُباعة في ${Dates.format(c.soldEpochDay!!)}")
-            row("اليوم", "التاريخ", "النوع", "العدد في البداية", "الميت", "المتبقي",
+            row("اليوم", "التاريخ", "النوع", "العدد في البداية", "الميت", "مفقود", "المتبقي",
                 "الأكل المنتهي (كغ)",
                 "اسطوانات غاز انتهت", "مصروف العامل (دج)", "ملاحظة المصروف", "الأدوية", "ملاحظات اليوم")
 
             var birds = c.initialBirds
+            var missing = 0
             var dead = 0; var feed = 0.0; var gas = 0; var expense = 0.0
             var litterBags = 0; var litterCost = 0.0; var sick = 0; var cleanings = 0
             for (n in 1..c.age) {
                 val r = days[n]
                 val start = birds
                 val dd = r?.day?.dead ?: 0
-                birds -= dd
-                dead += dd
+                val mm = r?.day?.missing ?: 0
+                birds -= dd + mm
+                dead += dd; missing += mm
                 if (r != null) {
                     feed += r.day.feedConsumed; gas += r.day.gasCylinders; expense += r.day.expense
                     r.notes.forEach { n ->
@@ -61,7 +63,7 @@ object Exporter {
                         if (m.dose.isNotBlank()) append(" (${m.dose})")
                     }
                 } ?: ""
-                row(n, Dates.format(c.startEpochDay + n - 1), birdLabel(n), start, dd, birds,
+                row(n, Dates.format(c.startEpochDay + n - 1), birdLabel(n), start, dd, mm, birds,
                     r?.day?.feedConsumed,
                     r?.day?.gasCylinders, r?.day?.expense, r?.day?.expenseNote, meds, notesTxt)
             }
@@ -69,6 +71,7 @@ object Exporter {
             row("ملخص الدورة")
             row("إجمالي الميت", dead, "نسبة النفوق %",
                 if (c.initialBirds > 0) num(dead * 100.0 / c.initialBirds) else "")
+            row("إجمالي المفقود (اختفى / أكلته حيوانات)", missing)
             row("إجمالي الأكل المستهلك (كغ)", feed, "الأكل لكل طائر حي (كغ)", if (birds > 0) num(feed / birds) else "")
             if (!w.cityGas) row("إجمالي اسطوانات الغاز المنتهية", gas)
             row("إجمالي مصروف العامل (دج)", expense)
@@ -76,6 +79,7 @@ object Exporter {
             row("حالات المرض المسجّلة", sick, "مرات التنظيف", cleanings)
             if (!c.isActive) {
                 row("المُباع", c.soldCount, "مبلغ البيع (دج)", c.soldAmount)
+                row("المتبقي حسب السجل", birds, "الفرق عند البيع (ناقص +)", birds - c.soldCount)
                 row("الصافي بعد مصروف العامل والنجارة (دج)", c.soldAmount - expense - litterCost)
             }
             row(); row()
@@ -88,9 +92,10 @@ object Exporter {
         dels.forEach { dl -> row(Dates.format(dl.epochDay), dl.kind.label, dl.itemName, dl.quantity, dl.unit, dl.price, dl.note) }
         row()
         row("ملخص التوصيلات")
-        dels.groupBy { it.kind to it.itemName.trim().lowercase() }.forEach { (_, ds) ->
-            row(ds.first().itemName, "${num(ds.sumOf { it.quantity })} ${ds.first().unit}", "عدد الدفعات", ds.size,
-                "إجمالي الثمن (دج)", ds.sumOf { it.price })
+        dels.groupBy { it.kind to it.itemName.trim().lowercase() }.forEach { (_, all) ->
+            val ds = all.filter { it.quantity > 0 }; val sh = all.filter { it.quantity < 0 }.sumOf { -it.quantity }
+            row(all.first().itemName, "${num(ds.sumOf { it.quantity })} ${all.first().unit}", "عدد الدفعات", ds.size,
+                "إجمالي الثمن (دج)", ds.sumOf { it.price }, "الناقص", if (sh > 0) "${num(sh)} ${all.first().unit}" else "")
         }
         row()
         val allDays = cycles.flatMap { dao.daysOnce(it.id) }

@@ -67,6 +67,8 @@ data class Cycle(
     val soldAmount: Double = 0.0
 ) {
     val isActive get() = soldEpochDay == null
+    /** الفرق بين المتبقي حسب السجل والمُباع فعلاً (يُحسب عند البيع) */
+    fun saleGap(remaining: Int) = if (isActive) 0 else remaining - soldCount
     /** آخر يوم في الدورة: اليوم الحالي أو يوم البيع */
     val lastEpochDay get() = soldEpochDay ?: Dates.todayEpoch()
     /** العمر باليوم — يتحرك تلقائياً كل يوم */
@@ -87,6 +89,7 @@ data class DayRecord(
     val feedConsumed: Double = 0.0,   // الأكل الذي انتهى اليوم
     val gasCylinders: Int = 0,        // اسطوانات الغاز
     val dead: Int = 0,                // الميت
+    @ColumnInfo(defaultValue = "0") val missing: Int = 0,   // مفقود: اختفى أو أكلته حيوانات
     val expense: Double = 0.0,        // مصروف العامل
     val expenseNote: String = ""
 ) {
@@ -236,7 +239,14 @@ val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
     }
 }
 
-@Database(entities = [Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 7)
+/** عمود الطيور المفقودة */
+val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE days ADD COLUMN missing INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 8)
 @TypeConverters(Converters::class)
 abstract class PoultryDb : RoomDatabase() {
     abstract fun dao(): PoultryDao
@@ -244,7 +254,7 @@ abstract class PoultryDb : RoomDatabase() {
         @Volatile private var inst: PoultryDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c, PoultryDb::class.java, "poultry.db")
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .fallbackToDestructiveMigrationFrom(1, 2, 3).build().also { inst = it }
         }
     }

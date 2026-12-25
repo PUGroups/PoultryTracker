@@ -174,7 +174,8 @@ td.txt { text-align:right; }
             val days = dao.daysOnce(c.id).associateBy { it.day.dayNumber }
             val recs = days.values
             val dead = recs.sumOf { it.day.dead }
-            val alive = c.initialBirds - dead
+            val missing = recs.sumOf { it.day.missing }
+            val alive = c.initialBirds - dead - missing
             val feed = recs.sumOf { it.day.feedConsumed }
             val gas = recs.sumOf { it.day.gasCylinders }
             val expense = recs.sumOf { it.day.expense }
@@ -190,6 +191,9 @@ td.txt { text-align:right; }
               <div class="grid">""")
             sb.append(kpi(I_BIRD, GREEN, "حيّة من ${c.initialBirds}", "$alive"))
             sb.append(kpi(I_HEART, RED, "الميت", "$dead", "نفوق ${n(Math.round(mort * 10) / 10.0)}%"))
+            if (missing > 0) sb.append(kpi(I_EYE, RED, "مفقود (اختفى/أكلته حيوانات)", "$missing"))
+            if (!c.isActive && alive != c.soldCount) sb.append(kpi(I_BIRD, RED, "الفرق عند البيع",
+                if (alive > c.soldCount) "ناقص ${alive - c.soldCount}" else "زيادة ${c.soldCount - alive}", "المتبقي حسب السجل $alive"))
             sb.append(kpi(I_GRASS, AMBER, "علف مستهلك", "${n(Math.round(feed / FeedUnit.BAG.kg * 10) / 10.0)} كيس",
                 if (alive > 0) "${n(Math.round(feed / alive * 100) / 100.0)} كغ/طائر" else ""))
             if (!w.cityGas) sb.append(kpi(I_FIRE, ORANGE, "اسطوانات غاز", "$gas"))
@@ -215,7 +219,7 @@ td.txt { text-align:right; }
             for (d in range) {
                 val r = days[d]
                 val start = birds
-                birds -= r?.day?.dead ?: 0
+                birds -= (r?.day?.dead ?: 0) + (r?.day?.missing ?: 0)
                 if (r == null) {
                     sb.append("""<tr${if (d in VACCINE_DAYS) " class=\"vac\"" else ""}><td><b>$d</b></td><td>${Dates.format(c.startEpochDay + d - 1)}</td>
                         <td>$start</td><td colspan="${if (w.cityGas) 5 else 6}" class="txt" style="color:#9CA3AF">لم يُسجّل${if (d in VACCINE_DAYS) " — يوم الفكسين" else ""}</td></tr>""")
@@ -238,7 +242,7 @@ td.txt { text-align:right; }
                 }
                 if (r.day.expenseNote.isNotBlank()) chips.append("""<span class="chip" style="background:${GREEN}1A;color:$GREEN">${icon(I_MONEY, GREEN, 11)}${esc(r.day.expenseNote)}</span>""")
                 sb.append("""<tr${if (d in VACCINE_DAYS) " class=\"vac\"" else ""}><td><b>$d</b></td><td>${Dates.format(c.startEpochDay + d - 1)}</td>
-                    <td>$start</td><td style="color:${if (r.day.dead > 0) RED else "inherit"}">${r.day.dead}</td><td>$birds</td>
+                    <td>$start</td><td style="color:${if (r.day.dead > 0) RED else "inherit"}">${r.day.dead}${if (r.day.missing > 0) "<br><small>+${r.day.missing} مفقود</small>" else ""}</td><td>$birds</td>
                     <td>${n(r.day.feedConsumed)}</td>${if (!w.cityGas) "<td>${r.day.gasCylinders}</td>" else ""}
                     <td>${if (r.day.expense > 0) n(r.day.expense) else ""}</td><td class="txt">$chips</td></tr>""")
             }
@@ -248,16 +252,22 @@ td.txt { text-align:right; }
         // ---- التوصيلات ----
         if (dels.isNotEmpty()) {
             sb.append("""<div class="cycle"><h2>${icon(I_TRUCK, BROWN)} سجل التوصيلات</h2><div class="grid">""")
-            dels.groupBy { it.kind to it.itemName.trim().lowercase() }.forEach { (key, ds) ->
+            dels.groupBy { it.kind to it.itemName.trim().lowercase() }.forEach { (key, all) ->
+                val ds = all.filter { it.quantity > 0 }
+                val sh = all.filter { it.quantity < 0 }.sumOf { -it.quantity }
                 val (p, col) = sk(key.first)
                 val q = ds.sumOf { it.quantity }
-                val shown = if (key.first == StockKind.FEED) "${n(q / FeedUnit.BAG.kg)} كيس" else "${n(q)} ${ds.first().unit}"
-                sb.append(kpi(p, col, esc(ds.first().itemName) + " · ${ds.size} دفعة", shown,
-                    if (ds.sumOf { it.price } > 0) "${n(ds.sumOf { it.price })} دج" else ""))
+                fun fmtQ(x: Double) = if (key.first == StockKind.FEED) "${n(x / FeedUnit.BAG.kg)} كيس" else "${n(x)} ${all.first().unit}"
+                val sub = listOfNotNull(
+                    if (ds.sumOf { it.price } > 0) "${n(ds.sumOf { it.price })} دج" else null,
+                    if (sh > 0) "ناقص ${fmtQ(sh)}" else null).joinToString(" · ")
+                sb.append(kpi(p, if (sh > 0) RED else col, esc(all.first().itemName) + " · ${ds.size} دفعة", fmtQ(q), sub))
             }
             sb.append("""</div><table><tr><th>التاريخ</th><th>الصنف</th><th>الكمية</th><th>الثمن</th><th>ملاحظة</th></tr>""")
             dels.sortedByDescending { it.epochDay }.forEach { dl ->
-                val q = if (dl.kind == StockKind.FEED) "${n(dl.quantity / FeedUnit.BAG.kg)} كيس (${n(dl.quantity)} كغ)" else "${n(dl.quantity)} ${dl.unit}"
+                val aq = kotlin.math.abs(dl.quantity)
+                val q = (if (dl.quantity < 0) "<b style=\"color:$RED\">ناقص</b> " else "") +
+                    (if (dl.kind == StockKind.FEED) "${n(aq / FeedUnit.BAG.kg)} كيس (${n(aq)} كغ)" else "${n(aq)} ${dl.unit}")
                 sb.append("""<tr><td>${Dates.format(dl.epochDay)}</td><td>${esc(dl.itemName)}</td><td>$q</td>
                     <td>${if (dl.price > 0) n(dl.price) + " دج" else ""}</td><td class="txt">${esc(dl.note)}</td></tr>""")
             }

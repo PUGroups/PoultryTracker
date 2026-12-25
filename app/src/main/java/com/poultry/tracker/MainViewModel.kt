@@ -43,6 +43,7 @@ data class UiState(
     val items: List<DayItem> = emptyList(),
     val pastCycles: List<Cycle> = emptyList(),
     val totalDead: Int = 0,
+    val totalMissing: Int = 0,
     val totalExpense: Double = 0.0,
     val totalFeed: Double = 0.0,
     val totalGas: Int = 0,
@@ -53,6 +54,12 @@ data class UiState(
     val stock: List<StockLine> = emptyList(),
     val deliveries: List<Delivery> = emptyList()
 ) {
+    /** المتبقي حسب السجل (آخر يوم) */
+    val remaining get() = items.firstOrNull()?.birdsRemaining ?: (cycle?.initialBirds ?: 0)
+    /** ما سُجّل كناقص في المخزون لكل صنف */
+    fun shortageOf(k: StockKind, name: String? = null) = deliveries
+        .filter { it.kind == k && it.quantity < 0 && (name == null || it.itemName.trim().equals(name.trim(), true)) }
+        .sumOf { -it.quantity }
     val feedStock get() = stock.firstOrNull { it.kind == StockKind.FEED }
     val gasStock get() = stock.firstOrNull { it.kind == StockKind.GAS }
     val medStock get() = stock.filter { it.kind == StockKind.MEDICINE }
@@ -95,12 +102,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val items = (1..c.age).map { n ->
             val r = byDay[n]
             val start = birds
-            birds -= r?.day?.dead ?: 0
+            birds -= (r?.day?.dead ?: 0) + (r?.day?.missing ?: 0)
             DayItem(n, Dates.format(c.startEpochDay + n - 1), r, start, birds)
         }.reversed()
         return base.copy(
             cycle = c, items = items, pastCycles = all.filter { it.id != c.id },
             totalDead = recs.sumOf { it.day.dead },
+            totalMissing = recs.sumOf { it.day.missing },
             totalExpense = recs.sumOf { it.day.expense },
             totalFeed = recs.sumOf { it.day.feedConsumed },
             totalGas = recs.sumOf { it.day.gasCylinders },
