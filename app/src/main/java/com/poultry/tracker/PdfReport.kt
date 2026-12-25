@@ -191,18 +191,18 @@ td.txt { text-align:right; }
               <div class="grid">""")
             sb.append(kpi(I_BIRD, GREEN, "حيّة من ${c.initialBirds}", "$alive"))
             sb.append(kpi(I_HEART, RED, "الميت", "$dead", "نفوق ${n(Math.round(mort * 10) / 10.0)}%"))
-            if (!c.isActive && alive != c.soldCount) sb.append(kpi(I_BIRD, RED, "المفقود عند البيع",
+            if (!c.isActive && Role.isOwner && alive != c.soldCount) sb.append(kpi(I_BIRD, RED, "المفقود عند البيع",
                 if (alive > c.soldCount) "${alive - c.soldCount} طائر" else "زيادة ${c.soldCount - alive}", "المتبقي حسب السجل $alive"))
             sb.append(kpi(I_GRASS, AMBER, "علف مستهلك", "${n(Math.round(feed / FeedUnit.BAG.kg * 10) / 10.0)} كيس",
                 if (alive > 0) "${n(Math.round(feed / alive * 100) / 100.0)} كغ/طائر" else ""))
             if (!w.cityGas) sb.append(kpi(I_FIRE, ORANGE, "اسطوانات غاز", "$gas"))
             sb.append(kpi(I_MONEY, GREEN, "مصروف العامل", "${n(expense)} دج"))
             sb.append(kpi(I_TREE, WOOD, "نجارة الحطب", "${litter.sumOf { it.count }} كيس",
-                if (litter.sumOf { it.amount } > 0) "${n(litter.sumOf { it.amount })} دج" else ""))
+                if (litter.sumOf { it.amount } > 0 && Role.isOwner) "${n(litter.sumOf { it.amount })} دج" else ""))
             val straw = notes.filter { it.kind == NoteKind.STRAW }.sumOf { it.count }
             if (straw > 0) sb.append(kpi(I_GRASS, STRAW, "التبن", "$straw قطعة"))
             sb.append(kpi(I_VIRUS, RED, "حالات مرض", "$sick"))
-            if (!c.isActive) sb.append(kpi(I_MONEY, BLUE, "بيع ${c.soldCount}", "${n(c.soldAmount)} دج",
+            if (!c.isActive && Role.isOwner) sb.append(kpi(I_MONEY, BLUE, "بيع ${c.soldCount}", "${n(c.soldAmount)} دج",
                 "الصافي ${n(c.soldAmount - expense - litter.sumOf { it.amount })} دج"))
             sb.append("</div>")
 
@@ -258,7 +258,7 @@ td.txt { text-align:right; }
                 val q = ds.sumOf { it.quantity }
                 fun fmtQ(x: Double) = if (key.first == StockKind.FEED) "${n(x / FeedUnit.BAG.kg)} كيس" else "${n(x)} ${all.first().unit}"
                 val sub = listOfNotNull(
-                    if (ds.sumOf { it.price } > 0) "${n(ds.sumOf { it.price })} دج" else null,
+                    if (ds.sumOf { it.price } > 0 && Role.isOwner) "${n(ds.sumOf { it.price })} دج" else null,
                     if (sh > 0) "ناقص ${fmtQ(sh)}" else null).joinToString(" · ")
                 sb.append(kpi(p, if (sh > 0) RED else col, esc(all.first().itemName) + " · ${ds.size} دفعة", fmtQ(q), sub))
             }
@@ -268,7 +268,7 @@ td.txt { text-align:right; }
                 val q = (if (dl.quantity < 0) "<b style=\"color:$RED\">ناقص</b> " else "") +
                     (if (dl.kind == StockKind.FEED) "${n(aq / FeedUnit.BAG.kg)} كيس (${n(aq)} كغ)" else "${n(aq)} ${dl.unit}")
                 sb.append("""<tr><td>${Dates.format(dl.epochDay)}</td><td>${esc(dl.itemName)}</td><td>$q</td>
-                    <td>${if (dl.price > 0) n(dl.price) + " دج" else ""}</td><td class="txt">${esc(dl.note)}</td></tr>""")
+                    <td>${if (dl.price > 0 && Role.isOwner) n(dl.price) + " دج" else ""}</td><td class="txt">${esc(dl.note)}</td></tr>""")
             }
             sb.append("</table></div>")
         }

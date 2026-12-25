@@ -34,7 +34,24 @@ android {
             if (ksFile != null) signingConfig = signingConfigs.getByName("release")
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
+
+    // نسختان: صاحب العمل (كاملة) والعامل (بدون الأموال والحذف والناقص)
+    flavorDimensions += "role"
+    productFlavors {
+        create("owner") {
+            dimension = "role"
+            buildConfigField("boolean", "IS_OWNER", "true")
+            resValue("string", "app_name", "متابعة الدواجن")
+        }
+        create("worker") {
+            dimension = "role"
+            applicationIdSuffix = ".worker"
+            versionNameSuffix = "-worker"
+            buildConfigField("boolean", "IS_OWNER", "false")
+            resValue("string", "app_name", "الدواجن - العامل")
+        }
+    }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }

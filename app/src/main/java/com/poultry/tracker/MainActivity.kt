@@ -108,7 +108,12 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                 item { UnitSelector(unit, setUnit) }
                 item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }) }
                 item {
-                    if (cycle.isActive) Button({ selling = true }, Modifier.fillMaxWidth().height(50.dp),
+                    if (cycle.isActive && !Role.isOwner) Row(
+                        Modifier.fillMaxWidth().background(Green.copy(.1f), RoundedCornerShape(16.dp)).padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Badge, null, tint = Green)
+                        Text("  نسخة العامل · البيع وإنهاء الدورة عند صاحب العمل", color = Green, fontSize = 13.sp)
+                    } else if (cycle.isActive) Button({ selling = true }, Modifier.fillMaxWidth().height(50.dp),
                         shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) {
                         Icon(Icons.Rounded.Sell, null); Spacer(Modifier.width(8.dp)); Text("بيع الدجاج وإنهاء الدورة")
                     } else Button({ starting = true }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
@@ -132,7 +137,8 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                     }
                 }
                 items(s.items, key = { it.dayNumber }) { d ->
-                    DayCard(d, unit, s.warehouse?.cityGas == true, isToday = cycle.isActive && d.dayNumber == cycle.age, onClick = { editing = d })
+                    DayCard(d, unit, s.warehouse?.cityGas == true, isToday = cycle.isActive && d.dayNumber == cycle.age,
+                        locked = !Role.canEditDay(d.dayNumber, cycle.age) || (!cycle.isActive && !Role.isOwner), onClick = { if (Role.isOwner || (cycle.isActive && Role.canEditDay(d.dayNumber, cycle.age))) editing = d })
                 }
             }
         }
@@ -164,7 +170,7 @@ private fun WarehouseBar(s: UiState, onSelect: (Warehouse) -> Unit, onAdd: () ->
             val sel = w.id == s.warehouse?.id
             val age = s.activeAges[w.id]
             Surface(
-                onClick = { if (sel) onEdit(w) else onSelect(w) },
+                onClick = { if (sel && Role.isOwner) onEdit(w) else onSelect(w) },
                 shape = RoundedCornerShape(16.dp),
                 color = if (sel) Brown else Color.White,
                 shadowElevation = if (sel) 4.dp else 1.dp
@@ -177,11 +183,11 @@ private fun WarehouseBar(s: UiState, onSelect: (Warehouse) -> Unit, onAdd: () ->
                         Text(if (age != null) "اليوم $age" else "فارغ", fontSize = 11.sp,
                             color = if (sel) Color.White.copy(.85f) else Color.Gray)
                     }
-                    if (sel) { Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.Edit, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
+                    if (sel && Role.isOwner) { Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.Edit, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
                 }
             }
         }
-        FilledTonalIconButton(onClick = onAdd) { Icon(Icons.Rounded.Add, "مستودع جديد") }
+        if (Role.isOwner) FilledTonalIconButton(onClick = onAdd) { Icon(Icons.Rounded.Add, "مستودع جديد") }
     }
 
 @Composable
@@ -214,7 +220,7 @@ private fun WarehouseDialog(w: Warehouse, canDelete: Boolean, onDismiss: () -> U
                     FilterChip(cityGas, { cityGas = true }, { Text("غاز المدينة") },
                         leadingIcon = { Icon(Icons.Rounded.GasMeter, null, modifier = Modifier.size(18.dp)) })
                 }
-                if (canDelete) {
+                if (canDelete && Role.isOwner) {
                     if (!confirm) TextButton({ confirm = true }) {
                         Icon(Icons.Rounded.Delete, null, tint = Red); Text(" حذف المستودع", color = Red)
                     } else Button(onDelete, colors = ButtonDefaults.buttonColors(containerColor = Red)) {
@@ -276,9 +282,10 @@ private fun Header(s: UiState, u: FeedUnit) {
             if (c.isActive) VACCINE_DAYS.firstOrNull { it >= c.age }?.let { v ->
                 IconLine(Icons.Rounded.Vaccines, if (v == c.age) "اليوم موعد الفكسين" else "الفكسين القادم: اليوم $v (بعد ${v - c.age} أيام)", Color.White)
             } else {
-                IconLine(Icons.Rounded.Payments, "بيع ${c.soldCount} بمبلغ ${fmt(c.soldAmount)} دج — ${Dates.format(c.soldEpochDay!!)}", Color.White)
+                IconLine(Icons.Rounded.Payments, if (Role.isOwner) "بيع ${c.soldCount} بمبلغ ${fmt(c.soldAmount)} دج — ${Dates.format(c.soldEpochDay!!)}"
+                    else "مُباعة في ${Dates.format(c.soldEpochDay!!)}", Color.White)
                 val gap = c.saleGap(s.remaining)
-                if (gap != 0) IconLine(Icons.Rounded.SearchOff, if (gap > 0) "مفقود عند البيع: $gap طائر" else "زيادة عند البيع: ${-gap}", Color.White)
+                if (gap != 0 && Role.isOwner) IconLine(Icons.Rounded.SearchOff, if (gap > 0) "مفقود عند البيع: $gap طائر" else "زيادة عند البيع: ${-gap}", Color.White)
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -307,7 +314,7 @@ private fun MiniStat(label: String, value: String, m: Modifier) =
     }
 
 @Composable
-private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean, onClick: () -> Unit) {
+private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean, locked: Boolean = false, onClick: () -> Unit) {
     val r = d.record?.day
     ElevatedCard(onClick = onClick, shape = RoundedCornerShape(22.dp),
         modifier = if (isToday) Modifier.border(2.dp, Amber, RoundedCornerShape(22.dp)) else Modifier,
@@ -325,6 +332,7 @@ private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean,
                 }
                 if (d.isVaccineDay) Icon(Icons.Rounded.Vaccines, "فكسين", tint = Purple)
                 if (r == null) Icon(Icons.Rounded.EditNote, "لم يُسجّل", tint = Color.Gray)
+                if (locked) Icon(Icons.Rounded.Lock, "مقفل", tint = Color.Gray)
             }
             if (r == null) {
                 Text(if (d.isVaccineDay) "يوم الفكسين — اضغط لتسجيله" else "لم يُسجّل بعد — اضغط للتسجيل",
@@ -639,7 +647,7 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Inventory, null, tint = Brown)
                 Text("  مخزون المستودع", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                TextButton(onShortage) { Icon(Icons.Rounded.RemoveCircle, null, tint = Red, modifier = Modifier.size(18.dp)); Text(" ناقص", color = Red) }
+                if (Role.isOwner) TextButton(onShortage) { Icon(Icons.Rounded.RemoveCircle, null, tint = Red, modifier = Modifier.size(18.dp)); Text(" ناقص", color = Red) }
                 TextButton(onHistory) { Icon(Icons.Rounded.History, null, modifier = Modifier.size(18.dp)); Text(" السجل") }
             }
             if (s.lowStock.isNotEmpty()) Row(
@@ -712,7 +720,7 @@ private fun DeliveryDialog(
         title = { Text(if (shortage) "تسجيل ناقص" else "توصيل جديد") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (Role.isOwner) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(!shortage, { shortage = false }, { Text("توصيل") },
                         leadingIcon = { Icon(Icons.Rounded.LocalShipping, null, modifier = Modifier.size(18.dp)) })
                     FilterChip(shortage, { shortage = true }, { Text("ناقص") },
@@ -757,7 +765,7 @@ private fun DeliveryDialog(
                             actual = v; v.toDoubleOrNull()?.let { qty = fmt((sys - it).coerceAtLeast(0.0)) }
                         }, Icons.Rounded.Inventory, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                     }
-                } else
+                } else if (Role.isOwner)
                 Field("الثمن (دج، اختياري)", price, { price = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                 Field("ملاحظة (اختياري)", note, { note = it }, Icons.Rounded.Notes, Modifier.fillMaxWidth(), KeyboardType.Text)
             }
@@ -800,10 +808,11 @@ private fun DeliveriesDialog(list: List<Delivery>, u: FeedUnit, onDismiss: () ->
                         Icon(dl.kind.icon(), null, tint = dl.kind.color())
                         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                             Text("${dl.itemName}: $qty", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(Dates.format(dl.epochDay) + (if (dl.price > 0) " · ${fmt(dl.price)} دج" else "") +
+                            Text(Dates.format(dl.epochDay) + (if (dl.price > 0 && Role.isOwner) " · ${fmt(dl.price)} دج" else "") +
                                 (if (dl.note.isNotBlank()) " · ${dl.note}" else ""), fontSize = 12.sp, color = Color.Gray)
                         }
-                        if (confirm == dl) TextButton({ onDelete(dl); confirm = null }) { Text("تأكيد", color = Red) }
+                        if (!Role.isOwner) Unit
+                        else if (confirm == dl) TextButton({ onDelete(dl); confirm = null }) { Text("تأكيد", color = Red) }
                         else IconButton({ confirm = dl }) { Icon(Icons.Rounded.Delete, null, tint = Red) }
                     }
                 }

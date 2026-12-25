@@ -31,13 +31,11 @@ jobs:
           KEY_ALIAS: poultry
           KEY_PASSWORD: poultry123
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            gradle assembleRelease --no-daemon
-            cp app/build/outputs/apk/release/app-release.apk "PoultryTracker-$VERSION_NAME.apk"
-          else
-            gradle assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk "PoultryTracker-$VERSION_NAME.apk"
-          fi
+          # نسختان: صاحب العمل والعامل
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then T=Release; t=release; else T=Debug; t=debug; fi
+          gradle assembleOwner$T assembleWorker$T --no-daemon
+          cp app/build/outputs/apk/owner/$t/app-owner-$t.apk "PoultryTracker-Owner-$VERSION_NAME.apk"
+          cp app/build/outputs/apk/worker/$t/app-worker-$t.apk "PoultryTracker-Worker-$VERSION_NAME.apk"
 
       - uses: actions/upload-artifact@v4
         with:

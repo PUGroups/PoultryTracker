@@ -6,6 +6,13 @@ import kotlinx.coroutines.flow.Flow
 import java.text.SimpleDateFormat
 import java.util.*
 
+/** صلاحيات النسخة: صاحب العمل أو العامل */
+object Role {
+    val isOwner: Boolean = BuildConfig.IS_OWNER
+    /** العامل يعدّل اليوم والأمس فقط */
+    fun canEditDay(dayNumber: Int, age: Int) = isOwner || dayNumber >= age - 1
+}
+
 /** أدوات التاريخ: نعمل بـ "رقم اليوم منذ 1970" لتفادي مشاكل المناطق الزمنية */
 object Dates {
     private const val DAY = 86_400_000L

@@ -74,9 +74,9 @@ object Exporter {
             row("إجمالي الأكل المستهلك (كغ)", feed, "الأكل لكل طائر حي (كغ)", if (birds > 0) num(feed / birds) else "")
             if (!w.cityGas) row("إجمالي اسطوانات الغاز المنتهية", gas)
             row("إجمالي مصروف العامل (دج)", expense)
-            row("نجارة الحطب (كيس)", litterBags, "ثمن النجارة (دج)", litterCost)
+            row("نجارة الحطب (كيس)", litterBags, "ثمن النجارة (دج)", if (Role.isOwner) litterCost else "")
             row("حالات المرض المسجّلة", sick, "مرات التنظيف", cleanings)
-            if (!c.isActive) {
+            if (!c.isActive && Role.isOwner) {
                 row("المُباع", c.soldCount, "مبلغ البيع (دج)", c.soldAmount)
                 row("المتبقي حسب السجل", birds, "المفقود عند البيع (اختفى / أكلته حيوانات)", birds - c.soldCount)
                 row("الصافي بعد مصروف العامل والنجارة (دج)", c.soldAmount - expense - litterCost)
@@ -88,13 +88,13 @@ object Exporter {
         val dels = dao.deliveriesOnce(w.id)
         row("سجل التوصيلات")
         row("التاريخ", "النوع", "الصنف", "الكمية", "الوحدة", "الثمن (دج)", "ملاحظة")
-        dels.forEach { dl -> row(Dates.format(dl.epochDay), dl.kind.label, dl.itemName, dl.quantity, dl.unit, dl.price, dl.note) }
+        dels.forEach { dl -> row(Dates.format(dl.epochDay), dl.kind.label, dl.itemName, dl.quantity, dl.unit, if (Role.isOwner) dl.price else "", dl.note) }
         row()
         row("ملخص التوصيلات")
         dels.groupBy { it.kind to it.itemName.trim().lowercase() }.forEach { (_, all) ->
             val ds = all.filter { it.quantity > 0 }; val sh = all.filter { it.quantity < 0 }.sumOf { -it.quantity }
             row(all.first().itemName, "${num(ds.sumOf { it.quantity })} ${all.first().unit}", "عدد الدفعات", ds.size,
-                "إجمالي الثمن (دج)", ds.sumOf { it.price }, "الناقص", if (sh > 0) "${num(sh)} ${all.first().unit}" else "")
+                "إجمالي الثمن (دج)", if (Role.isOwner) ds.sumOf { it.price } else "", "الناقص", if (sh > 0) "${num(sh)} ${all.first().unit}" else "")
         }
         row()
         val allDays = cycles.flatMap { dao.daysOnce(it.id) }
