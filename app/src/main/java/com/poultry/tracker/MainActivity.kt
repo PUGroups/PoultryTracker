@@ -425,11 +425,21 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
     val gasAfter = (s.gasStock?.stock ?: 0.0) + d.gasCylinders - gas
     val remainingBirds = item.birdsStart - (dead.toIntOrNull() ?: 0)
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
+    Dialog(onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp, 0.dp, 20.dp, 32.dp),
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Amber, Brown))).padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onDismiss) { Icon(Icons.Rounded.Close, "إغلاق", tint = Color.White) }
+                Column(Modifier.weight(1f)) {
+                    Text("اليوم ${item.dayNumber} · ${item.label}", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(item.date, fontSize = 12.sp, color = Color.White.copy(.85f))
+                }
+            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp, 12.dp, 20.dp, 32.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("اليوم ${item.dayNumber} · ${item.date}", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 if (item.isVaccineDay) IconLine(Icons.Rounded.Vaccines, "اليوم ${item.dayNumber} هو يوم الفكسين", Purple)
 
                 Section(Icons.Rounded.Pets, "القطيع ($label)", Green)
@@ -590,8 +600,9 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                     Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(8.dp)); Text("حفظ", fontSize = 16.sp)
                 }
             }
+            }
         }
-    }
+    }}
 }
 
 /** أزرار سريعة للأكياس: كيس كامل أو نصف كيس، تُضاف للقيمة بالوحدة المختارة */
