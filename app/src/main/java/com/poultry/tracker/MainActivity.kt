@@ -63,6 +63,7 @@ private val AppColors = lightColorScheme(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Role.init(this)
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = AppColors) {
@@ -83,6 +84,10 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     var delivering by remember { mutableStateOf<StockKind?>(null) }
     var historyOpen by remember { mutableStateOf(false) }
     var shortMode by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("settings", 0) }
+    var unit by remember { mutableStateOf(FeedUnit.from(prefs.getString("feedUnit", null))) }
+    val setUnit: (FeedUnit) -> Unit = { unit = it; prefs.edit().putString("feedUnit", it.name).apply() }
     val importScope = rememberCoroutineScope()
     var importMsg by remember { mutableStateOf<String?>(null) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -93,10 +98,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
         }
     }
     val pickFile = { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*")) }
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("settings", 0) }
-    var unit by remember { mutableStateOf(FeedUnit.from(prefs.getString("feedUnit", null))) }
-    val setUnit: (FeedUnit) -> Unit = { unit = it; prefs.edit().putString("feedUnit", it.name).apply() }
+    var pinOpen by remember { mutableStateOf(false) }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
         LazyColumn(
@@ -104,10 +106,11 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item { RoleBar { pinOpen = true } }
             item { WarehouseBar(s, onSelect = { vm.select(it); starting = false },
                 onAdd = { whDialog = Warehouse(name = "") }, onEdit = { whDialog = it }) }
             if (s.warehouse == null) {
-                item { EmptyWarehouses { whDialog = Warehouse(name = "") } }
+                item { EmptyWarehouses { if (Role.isOwner) whDialog = Warehouse(name = "") else pinOpen = true } }
                 if (Role.isOwner) item {
                     OutlinedButton(pickFile, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
                         Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(8.dp)); Text("استيراد بيانات من العامل")
@@ -115,7 +118,8 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                 }
             } else if (cycle == null || starting) {
                 item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }) }
-                item { StartCycleCard(onStart = { n, age, birds ->
+                if (!Role.isOwner) item { OwnerOnlyCard("بدء تربية جديدة يكون من صاحب العمل") { pinOpen = true } }
+                else item { StartCycleCard(onStart = { n, age, birds ->
                     vm.startCycle(n, Dates.todayEpoch() - (age - 1), birds); starting = false
                 }, onCancel = if (cycle != null) ({ starting = false }) else null) }
             } else {
@@ -131,7 +135,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                     } else if (cycle.isActive) Button({ selling = true }, Modifier.fillMaxWidth().height(50.dp),
                         shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) {
                         Icon(Icons.Rounded.Sell, null); Spacer(Modifier.width(8.dp)); Text("بيع الدجاج وإنهاء الدورة")
-                    } else Button({ starting = true }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
+                    } else if (Role.isOwner) Button({ starting = true }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
                         Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("بدء تربية جديدة")
                     }
                 }
@@ -181,6 +185,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             onSave = { kind, name, q, un, p, n -> vm.addDelivery(kind, name, q, un, p, n); delivering = null; shortMode = false },
             stock = s.stock, startShortage = shortMode)
     }
+    if (pinOpen) PinDialog { pinOpen = false }
     importMsg?.let { m ->
         AlertDialog(onDismissRequest = { importMsg = null },
             icon = { Icon(if (m.startsWith("فشل")) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle, null,
@@ -222,6 +227,88 @@ private fun WarehouseBar(s: UiState, onSelect: (Warehouse) -> Unit, onAdd: () ->
         }
         if (Role.isOwner) FilledTonalIconButton(onClick = onAdd) { Icon(Icons.Rounded.Add, "مستودع جديد") }
     }
+
+/** شريط الوضع الحالي: العامل أو صاحب العمل */
+@Composable
+private fun RoleBar(onClick: () -> Unit) {
+    val owner = Role.isOwner
+    Surface(onClick = onClick, shape = RoundedCornerShape(14.dp), color = if (owner) Brown.copy(.12f) else Green.copy(.12f)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (owner) Icons.Rounded.AdminPanelSettings else Icons.Rounded.Badge, null, tint = if (owner) Brown else Green)
+            Text(if (owner) "  وضع صاحب العمل" else "  وضع العامل", fontWeight = FontWeight.Bold,
+                color = if (owner) Brown else Green, modifier = Modifier.weight(1f))
+            Icon(if (owner) Icons.Rounded.LockOpen else Icons.Rounded.Lock, null, tint = Color.Gray, modifier = Modifier.size(18.dp))
+            Text(if (owner) " قفل" else " فتح", color = Color.Gray, fontSize = 13.sp)
+        }
+    }
+}
+
+/** بطاقة لما يحتاج صاحب العمل */
+@Composable
+private fun OwnerOnlyCard(text: String, onUnlock: () -> Unit) =
+    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(22.dp)).padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Icons.Rounded.Lock, null, tint = Brown, modifier = Modifier.size(40.dp))
+        Text(text, fontWeight = FontWeight.SemiBold)
+        Button(onUnlock, shape = RoundedCornerShape(14.dp)) {
+            Icon(Icons.Rounded.AdminPanelSettings, null); Text(" فتح وضع صاحب العمل")
+        }
+    }
+
+/** إنشاء الرمز، أو فتح وضع صاحب العمل، أو القفل وتغيير الرمز */
+@Composable
+private fun PinDialog(onDismiss: () -> Unit) {
+    val creating = !Role.hasPin()
+    var changing by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    var pin2 by remember { mutableStateOf("") }
+    var remember by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val newPin = creating || changing
+
+    if (Role.isOwner && !changing) {
+        AlertDialog(onDismissRequest = onDismiss,
+            icon = { Icon(Icons.Rounded.AdminPanelSettings, null, tint = Brown) },
+            title = { Text("وضع صاحب العمل") },
+            text = { Text("اقفل التطبيق قبل تسليم الهاتف للعامل. في وضع العامل تختفي المبالغ والبيع والناقص والحذف، ولا تُعدَّل إلا الأيام الأخيرة.") },
+            confirmButton = { Button({ Role.lock(); onDismiss() }) { Icon(Icons.Rounded.Lock, null); Text(" قفل (وضع العامل)") } },
+            dismissButton = { TextButton({ changing = true }) { Text("تغيير الرمز") } })
+        return
+    }
+    AlertDialog(onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Password, null, tint = Brown) },
+        title = { Text(if (newPin) "إنشاء رمز صاحب العمل" else "فتح وضع صاحب العمل") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (creating) Text("أنشئ رمزاً سرياً (4 أرقام أو أكثر) ولا تعطه للعامل.", fontSize = 13.sp, color = Color.Gray)
+                OutlinedTextField(pin, { if (it.all(Char::isDigit) && it.length <= 8) pin = it }, Modifier.fillMaxWidth(),
+                    label = { Text("الرمز") }, singleLine = true, shape = RoundedCornerShape(14.dp),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+                if (newPin) OutlinedTextField(pin2, { if (it.all(Char::isDigit) && it.length <= 8) pin2 = it }, Modifier.fillMaxWidth(),
+                    label = { Text("أعد كتابة الرمز") }, singleLine = true, shape = RoundedCornerShape(14.dp),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(remember, { remember = it })
+                    Text("هذا هاتفي: يبقى مفتوحاً بوضع صاحب العمل", fontSize = 13.sp)
+                }
+                error?.let { Text(it, color = Red, fontSize = 13.sp) }
+            }
+        },
+        confirmButton = {
+            Button({
+                when {
+                    pin.length < 4 -> error = "الرمز 4 أرقام على الأقل"
+                    newPin && pin != pin2 -> error = "الرمزان غير متطابقين"
+                    newPin -> { Role.setPin(pin, remember); onDismiss() }
+                    Role.unlock(pin, remember) -> onDismiss()
+                    else -> { error = "رمز خاطئ"; pin = "" }
+                }
+            }) { Text(if (newPin) "حفظ الرمز" else "فتح") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
+}
 
 @Composable
 private fun EmptyWarehouses(onAdd: () -> Unit) =

@@ -6,9 +6,39 @@ import kotlinx.coroutines.flow.Flow
 import java.text.SimpleDateFormat
 import java.util.*
 
-/** صلاحيات النسخة: صاحب العمل أو العامل */
+/**
+ * الصلاحيات: التطبيق يعمل افتراضياً بوضع العامل، ووضع صاحب العمل يُفتح برمز سري.
+ * الرمز محفوظ مشفّراً (SHA-256 مع ملح) داخل الهاتف.
+ */
 object Role {
-    val isOwner: Boolean = BuildConfig.IS_OWNER
+    var isOwner by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    private var prefs: android.content.SharedPreferences? = null
+
+    fun init(ctx: Context) {
+        prefs = ctx.getSharedPreferences("role", Context.MODE_PRIVATE)
+        isOwner = hasPin() && prefs!!.getBoolean("ownerDevice", false)
+    }
+    fun hasPin() = prefs?.contains("pinHash") == true
+    private fun hash(pin: String, salt: String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest((salt + pin).toByteArray()).joinToString("") { "%02x".format(it) }
+
+    /** إنشاء الرمز أو تغييره (يتطلب وضع صاحب العمل إن وُجد رمز سابق) */
+    fun setPin(pin: String, rememberDevice: Boolean) {
+        if (hasPin() && !isOwner) return
+        val salt = java.util.UUID.randomUUID().toString()
+        prefs?.edit()?.putString("pinSalt", salt)?.putString("pinHash", hash(pin, salt))
+            ?.putBoolean("ownerDevice", rememberDevice)?.apply()
+        isOwner = true
+    }
+    fun unlock(pin: String, rememberDevice: Boolean): Boolean {
+        val p = prefs ?: return false
+        val ok = hash(pin, p.getString("pinSalt", "") ?: "") == p.getString("pinHash", null)
+        if (ok) { isOwner = true; p.edit().putBoolean("ownerDevice", rememberDevice).apply() }
+        return ok
+    }
+    fun lock() { isOwner = false; prefs?.edit()?.putBoolean("ownerDevice", false)?.apply() }
+
     /** العامل يعدّل اليوم والأمس فقط */
     fun canEditDay(dayNumber: Int, age: Int) = isOwner || dayNumber >= age - 1
 }
