@@ -191,9 +191,8 @@ td.txt { text-align:right; }
               <div class="grid">""")
             sb.append(kpi(I_BIRD, GREEN, "حيّة من ${c.initialBirds}", "$alive"))
             sb.append(kpi(I_HEART, RED, "الميت", "$dead", "نفوق ${n(Math.round(mort * 10) / 10.0)}%"))
-            if (missing > 0) sb.append(kpi(I_EYE, RED, "مفقود (اختفى/أكلته حيوانات)", "$missing"))
-            if (!c.isActive && alive != c.soldCount) sb.append(kpi(I_BIRD, RED, "الفرق عند البيع",
-                if (alive > c.soldCount) "ناقص ${alive - c.soldCount}" else "زيادة ${c.soldCount - alive}", "المتبقي حسب السجل $alive"))
+            if (!c.isActive && alive != c.soldCount) sb.append(kpi(I_BIRD, RED, "المفقود عند البيع",
+                if (alive > c.soldCount) "${alive - c.soldCount} طائر" else "زيادة ${c.soldCount - alive}", "المتبقي حسب السجل $alive"))
             sb.append(kpi(I_GRASS, AMBER, "علف مستهلك", "${n(Math.round(feed / FeedUnit.BAG.kg * 10) / 10.0)} كيس",
                 if (alive > 0) "${n(Math.round(feed / alive * 100) / 100.0)} كغ/طائر" else ""))
             if (!w.cityGas) sb.append(kpi(I_FIRE, ORANGE, "اسطوانات غاز", "$gas"))
@@ -242,7 +241,7 @@ td.txt { text-align:right; }
                 }
                 if (r.day.expenseNote.isNotBlank()) chips.append("""<span class="chip" style="background:${GREEN}1A;color:$GREEN">${icon(I_MONEY, GREEN, 11)}${esc(r.day.expenseNote)}</span>""")
                 sb.append("""<tr${if (d in VACCINE_DAYS) " class=\"vac\"" else ""}><td><b>$d</b></td><td>${Dates.format(c.startEpochDay + d - 1)}</td>
-                    <td>$start</td><td style="color:${if (r.day.dead > 0) RED else "inherit"}">${r.day.dead}${if (r.day.missing > 0) "<br><small>+${r.day.missing} مفقود</small>" else ""}</td><td>$birds</td>
+                    <td>$start</td><td style="color:${if (r.day.dead > 0) RED else "inherit"}">${r.day.dead}</td><td>$birds</td>
                     <td>${n(r.day.feedConsumed)}</td>${if (!w.cityGas) "<td>${r.day.gasCylinders}</td>" else ""}
                     <td>${if (r.day.expense > 0) n(r.day.expense) else ""}</td><td class="txt">$chips</td></tr>""")
             }

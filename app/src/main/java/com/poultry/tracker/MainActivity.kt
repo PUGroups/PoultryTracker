@@ -278,7 +278,7 @@ private fun Header(s: UiState, u: FeedUnit) {
             } else {
                 IconLine(Icons.Rounded.Payments, "بيع ${c.soldCount} بمبلغ ${fmt(c.soldAmount)} دج — ${Dates.format(c.soldEpochDay!!)}", Color.White)
                 val gap = c.saleGap(s.remaining)
-                if (gap != 0) IconLine(Icons.Rounded.SearchOff, if (gap > 0) "ناقص عند البيع: $gap طائر" else "زيادة عند البيع: ${-gap}", Color.White)
+                if (gap != 0) IconLine(Icons.Rounded.SearchOff, if (gap > 0) "مفقود عند البيع: $gap طائر" else "زيادة عند البيع: ${-gap}", Color.White)
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -289,7 +289,6 @@ private fun Header(s: UiState, u: FeedUnit) {
             }
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MiniStat("مفقود", "${s.totalMissing}", Modifier.weight(1f))
                 MiniStat("حالات مرض", "${s.diseaseCases}", Modifier.weight(1f))
                 MiniStat("آخر تنظيف", s.lastCleaningDay?.let { "يوم $it" } ?: "—", Modifier.weight(1f))
                 MiniStat("نجارة (كيس)", "${s.litterBags}", Modifier.weight(1f))
@@ -335,7 +334,7 @@ private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean,
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Stat(Icons.Rounded.Pets, "المتبقي", "${d.birdsRemaining}", Green, Modifier.weight(1f))
-                Stat(Icons.Rounded.HeartBroken, "الميت", "${r.dead}" + if (r.missing > 0) " +${r.missing}" else "", Red, Modifier.weight(1f))
+                Stat(Icons.Rounded.HeartBroken, "الميت", "${r.dead}", Red, Modifier.weight(1f))
                 Stat(Icons.Rounded.Grass, "أكل (${u.short})", fmt(u.fromKg(r.feedConsumed)), Amber, Modifier.weight(1f))
                 if (!cityGas) Stat(Icons.Rounded.LocalFireDepartment, "غاز انتهى", "${r.gasCylinders}", Orange, Modifier.weight(1f))
             }
@@ -452,11 +451,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
 
                 Section(Icons.Rounded.Pets, "القطيع ($label)", Green)
                 Text("العدد في بداية اليوم: ${item.birdsStart}", color = Color.Gray)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Field("الميت اليوم", dead, { dead = it }, Icons.Rounded.HeartBroken, Modifier.weight(1f))
-                    Field("مفقود", missing, { missing = it }, Icons.Rounded.SearchOff, Modifier.weight(1f))
-                }
-                Text("المفقود: اختفى أو أكلته حيوانات", fontSize = 12.sp, color = Color.Gray)
+                Field("الميت اليوم", dead, { dead = it }, Icons.Rounded.HeartBroken, Modifier.fillMaxWidth())
                 Text("المتبقي الكلي: $remainingBirds $label", color = Green, fontWeight = FontWeight.Bold)
 
                 Section(Icons.Rounded.Grass, "الأكل (${u.label})", Amber)
@@ -830,9 +825,10 @@ private fun SellDialog(c: Cycle, remaining: Int, onDismiss: () -> Unit, onSell: 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("ستنتهي الدورة عند اليوم ${c.age} وتتوقف الأيام عن التحرك.")
                 Text("المتبقي حسب السجل: $remaining", fontWeight = FontWeight.SemiBold)
+                Text("اكتب العدد المُباع فعلاً، والفرق يُحسب كمفقود (اختفى أو أكلته حيوانات)", fontSize = 12.sp, color = Color.Gray)
                 val gap = remaining - (count.toIntOrNull() ?: remaining)
                 if (gap != 0) IconLine(Icons.Rounded.SearchOff,
-                    if (gap > 0) "ناقص عند البيع: $gap طائر" else "زيادة عند البيع: ${-gap} طائر", if (gap > 0) Red else Blue)
+                    if (gap > 0) "مفقود عند البيع: $gap طائر" else "زيادة عند البيع: ${-gap} طائر", if (gap > 0) Red else Blue)
                 Field("عدد المُباع", count, { count = it }, Icons.Rounded.Pets, Modifier.fillMaxWidth())
                 Field("المبلغ الإجمالي (دج)", amount, { amount = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
             }
