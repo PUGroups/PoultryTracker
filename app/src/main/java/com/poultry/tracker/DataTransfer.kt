@@ -79,7 +79,8 @@ object DataTransfer {
                     }))
             }
             val cj = JSONObject().put("name", c.name).put("startEpochDay", c.startEpochDay)
-                .put("initialBirds", c.initialBirds).put("drinkerSwitchDay", c.drinkerSwitchDay).put("days", days)
+                .put("initialBirds", c.initialBirds).put("drinkerSwitchDay", c.drinkerSwitchDay)
+                .put("drinkerCount", c.drinkerCount).put("drinkerLiters", c.drinkerLiters).put("days", days)
             if (full) {
                 cj.put("chickCost", c.chickCost)
                 cj.put("expenses", JSONArray().apply {
@@ -304,8 +305,9 @@ object DataTransfer {
                 }
                 // يوم الشربات يحدده العامل أيضاً: نأخذ قيمته
                 dao.cyclesOf(w.id).firstOrNull { it.id == cycleId }?.let { ex ->
-                    val dsd = cj.optInt("drinkerSwitchDay", ex.drinkerSwitchDay)
-                    if (dsd != ex.drinkerSwitchDay) dao.updateCycle(ex.copy(drinkerSwitchDay = dsd))
+                    val upd = ex.copy(drinkerSwitchDay = cj.optInt("drinkerSwitchDay", ex.drinkerSwitchDay),
+                        drinkerCount = cj.optInt("drinkerCount", ex.drinkerCount), drinkerLiters = cj.optDouble("drinkerLiters", ex.drinkerLiters))
+                    if (upd != ex) dao.updateCycle(upd)
                 }
                 nDays += writeDays(ctx, dao, pkg, cycleId, cj.getJSONArray("days"))
             }
@@ -356,7 +358,8 @@ object DataTransfer {
                     startEpochDay = cj.getLong("startEpochDay"), initialBirds = cj.getInt("initialBirds"),
                     soldEpochDay = if (cj.has("soldEpochDay")) cj.getLong("soldEpochDay") else null,
                     soldCount = cj.optInt("soldCount"), soldAmount = cj.optDouble("soldAmount", 0.0),
-                    chickCost = cj.optDouble("chickCost", 0.0), drinkerSwitchDay = cj.optInt("drinkerSwitchDay", 7)))
+                    chickCost = cj.optDouble("chickCost", 0.0), drinkerSwitchDay = cj.optInt("drinkerSwitchDay", 7),
+                    drinkerCount = cj.optInt("drinkerCount"), drinkerLiters = cj.optDouble("drinkerLiters", 0.0)))
                 cj.optJSONArray("expenses")?.let { a ->
                     for (k in 0 until a.length()) {
                         val e = a.getJSONObject(k)

@@ -203,10 +203,15 @@ data class Cycle(
     val soldCount: Int = 0,
     val soldAmount: Double = 0.0,
     @ColumnInfo(defaultValue = "0") val chickCost: Double = 0.0,  // ثمن الكتاكيت الإجمالي
-    @ColumnInfo(defaultValue = "7") val drinkerSwitchDay: Int = 7  // آخر يوم للشربات المحمولة، بعده الأوتوماتيكية
+    @ColumnInfo(defaultValue = "7") val drinkerSwitchDay: Int = 7,  // آخر يوم للشربات المحمولة، بعده الأوتوماتيكية
+    @ColumnInfo(defaultValue = "0") val drinkerCount: Int = 0,      // عدد الشربات المحمولة (0 = المقترح)
+    @ColumnInfo(defaultValue = "0") val drinkerLiters: Double = 0.0 // سعة الشربة الواحدة (لتر)
 ) {
     /** عدد الشربات المحمولة المقترح: شربة لكل 80 كتكوت تقريباً */
-    val manualDrinkers get() = (initialBirds + 79) / 80
+    val suggestedDrinkers get() = (initialBirds + 79) / 80
+    /** عدد الشربات المحمولة: ما حدده المستخدم، وإلا المقترح */
+    val manualDrinkers get() = if (drinkerCount > 0) drinkerCount else suggestedDrinkers
+    val litersPerDrinker get() = if (drinkerLiters > 0) drinkerLiters else 4.0
     val isActive get() = soldEpochDay == null
     /** الفرق بين المتبقي حسب السجل والمُباع فعلاً (يُحسب عند البيع) */
     fun saleGap(remaining: Int) = if (isActive) 0 else remaining - soldCount
@@ -467,6 +472,14 @@ val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
     }
 }
 
+/** عدد الشربات المحمولة وسعتها */
+val MIGRATION_13_14 = object : androidx.room.migration.Migration(13, 14) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE cycles ADD COLUMN drinkerCount INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE cycles ADD COLUMN drinkerLiters REAL NOT NULL DEFAULT 0")
+    }
+}
+
 /** المسافة بين الحجابين لكل توسعة */
 val MIGRATION_12_13 = object : androidx.room.migration.Migration(12, 13) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -526,7 +539,7 @@ val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
     }
 }
 
-@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 13)
+@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 14)
 @TypeConverters(Converters::class)
 abstract class PoultryDb : RoomDatabase() {
     abstract fun dao(): PoultryDao
@@ -534,7 +547,7 @@ abstract class PoultryDb : RoomDatabase() {
         @Volatile private var inst: PoultryDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c, PoultryDb::class.java, "poultry.db")
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                 .fallbackToDestructiveMigrationFrom(1, 2, 3).build().also { inst = it }
         }
     }

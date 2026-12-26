@@ -273,7 +273,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (rec != null) dao.updateDay(rec.copy(occupiedLength = length, curtainGap = gap))
         else dao.insertDay(DayRecord(cycleId = c.id, dayNumber = c.age, occupiedLength = length, curtainGap = gap))
     }
-    fun setDrinkerDay(c: Cycle, day: Int) = viewModelScope.launch { dao.updateCycle(c.copy(drinkerSwitchDay = day)) }
+    fun setDrinkers(c: Cycle, day: Int, count: Int, liters: Double) = viewModelScope.launch {
+        dao.updateCycle(c.copy(drinkerSwitchDay = day, drinkerCount = count, drinkerLiters = liters))
+    }
     fun deleteWarehouse(w: Warehouse) = viewModelScope.launch {
         dao.deleteWarehouse(w); if (selectedId.value == w.id) selectedId.value = null
     }

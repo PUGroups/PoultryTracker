@@ -272,7 +272,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     if (settingsOpen) SettingsDialog { settingsOpen = false }
     if (expansionOpen && cycle != null && s.warehouse != null) ExpansionDialog(s.warehouse!!, s.occupied, s.currentGap, s.remaining,
         onDismiss = { expansionOpen = false }) { l, g -> vm.recordExpansion(cycle, l, g); expansionOpen = false }
-    if (drinkerOpen && cycle != null) DrinkerDialog(cycle, onDismiss = { drinkerOpen = false }) { vm.setDrinkerDay(cycle, it); drinkerOpen = false }
+    if (drinkerOpen && cycle != null) DrinkerDialog(cycle, onDismiss = { drinkerOpen = false }) { d, n, l -> vm.setDrinkers(cycle, d, n, l); drinkerOpen = false }
     if (chickDialog && cycle != null) AmountDialog(tr("ثمن الكتاكيت الإجمالي (دج)", "Total chicks cost (DA)"), Icons.Rounded.EggAlt, cycle.chickCost,
         onDismiss = { chickDialog = false }) { _, v -> vm.setChickCost(cycle, v); chickDialog = false }
     if (expenseDialog) AmountDialog(tr("مصروف إضافي (دج)", "Extra expense (DA)"), Icons.Rounded.ReceiptLong, 0.0, withTitle = true,
@@ -804,8 +804,10 @@ private fun ExpansionDialog(w: Warehouse, current: Double?, currentGap: Double, 
 
 /** يوم الانتقال من الشربات المحمولة إلى الأوتوماتيكية (العامل أو صاحب العمل) */
 @Composable
-private fun DrinkerDialog(c: Cycle, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+private fun DrinkerDialog(c: Cycle, onDismiss: () -> Unit, onSave: (Int, Int, Double) -> Unit) {
     var day by remember { mutableIntStateOf(c.drinkerSwitchDay) }
+    var count by remember { mutableIntStateOf(c.manualDrinkers) }
+    var liters by remember { mutableStateOf(fmt(c.litersPerDrinker)) }
     AlertDialog(onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.WaterDrop, null, tint = Blue) },
         title = { Text(tr("الشربات", "Drinkers")) },
@@ -819,10 +821,20 @@ private fun DrinkerDialog(c: Cycle, onDismiss: () -> Unit, onSave: (Int) -> Unit
                     FilledIconButton({ if (day < 30) day++ }) { Icon(Icons.Rounded.Add, null) }
                 }
                 Text(tr("الأوتوماتيكية من اليوم ${day + 1}", "Automatic from day ${day + 1}"), color = Blue, fontWeight = FontWeight.SemiBold)
-                Text(tr("المقترح: ${c.manualDrinkers} شربة محمولة (شربة لكل 80 كتكوت تقريباً)", "Suggested: ${c.manualDrinkers} portable drinkers (one per ~80 chicks)"), fontSize = 12.sp, color = Color.Gray)
+                HorizontalDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("عدد الشربات المحمولة", "Portable drinkers"), Modifier.weight(1f))
+                    FilledTonalIconButton({ if (count > 1) count-- }) { Icon(Icons.Rounded.Remove, null) }
+                    Text("$count", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp))
+                    FilledIconButton({ count++ }) { Icon(Icons.Rounded.Add, null) }
+                }
+                Text(tr("المقترح: ${c.suggestedDrinkers} (شربة لكل 80 كتكوت تقريباً)", "Suggested: ${c.suggestedDrinkers} (one per ~80 chicks)"), fontSize = 12.sp, color = Color.Gray)
+                Field(tr("سعة الشربة الواحدة (لتر)", "Capacity per drinker (liters)"), liters, { liters = it }, Icons.Rounded.WaterDrop, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Text(tr("مجموع الماء عند ملء كل الشربات: ${fmt(count * (liters.toDoubleOrNull() ?: 0.0))} لتر",
+                    "Total water when all drinkers are full: ${fmt(count * (liters.toDoubleOrNull() ?: 0.0))} liters"), color = Blue, fontWeight = FontWeight.SemiBold)
             }
         },
-        confirmButton = { Button({ onSave(day) }) { Text(tr("حفظ", "Save")) } },
+        confirmButton = { Button({ onSave(day, count, liters.toDoubleOrNull()?.takeIf { it > 0 } ?: 4.0) }) { Text(tr("حفظ", "Save")) } },
         dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } })
 }
 
@@ -1138,9 +1150,21 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                     Field(tr("لكل (لتر ماء)", "Per (liters of water)"), medPer, { medPer = it }, Icons.Rounded.WaterDrop, Modifier.weight(1f), KeyboardType.Decimal)
                     Field(tr("ماء اليوم (لتر)", "Water today (liters)"), medWater, { medWater = it }, Icons.Rounded.WaterDrop, Modifier.weight(1f), KeyboardType.Decimal)
                 }
+                // الدواء والفكسين في الشربات المحمولة: ماء كل الشربات، ومقدار كل شربة
+                val portable = item.dayNumber <= cycle.drinkerSwitchDay
+                if (portable) {
+                    val totalW = cycle.manualDrinkers * cycle.litersPerDrinker
+                    AssistChip({ medWater = fmt(totalW) },
+                        { Text(tr("في ${cycle.manualDrinkers} شربة × ${fmt(cycle.litersPerDrinker)} ل = ${fmt(totalW)} لتر",
+                            "In ${cycle.manualDrinkers} drinkers × ${fmt(cycle.litersPerDrinker)} L = ${fmt(totalW)} liters")) },
+                        leadingIcon = { Icon(Icons.Rounded.WaterDrop, null, tint = Blue, modifier = Modifier.size(18.dp)) })
+                }
                 val preview = Medicine(dayId = 0, name = "", dose = "", type = medType,
                     amount = medAmount.toDoubleOrNull() ?: 0.0, perLiters = medPer.toDoubleOrNull() ?: 100.0,
                     waterLiters = medWater.toDoubleOrNull() ?: 0.0)
+                if (portable && preview.amount > 0 && preview.perLiters > 0)
+                    IconLine(Icons.Rounded.WaterDrop, tr("في كل شربة (${fmt(cycle.litersPerDrinker)} لتر): ${fmt(Math.round(preview.amount * cycle.litersPerDrinker / preview.perLiters * 100) / 100.0)} ${tv(medUnit)}",
+                        "Per drinker (${fmt(cycle.litersPerDrinker)} L): ${fmt(Math.round(preview.amount * cycle.litersPerDrinker / preview.perLiters * 100) / 100.0)} ${tv(medUnit)}"), Blue)
                 if (preview.amount > 0 && preview.waterLiters > 0)
                     IconLine(Icons.Rounded.Calculate, tr("الكمية المطلوبة: ${fmt(preview.required)} ${tv(medUnit)} لـ ${fmt(preview.waterLiters)} لتر", "Required amount: ${fmt(preview.required)} ${tv(medUnit)} for ${fmt(preview.waterLiters)} liters"), Blue)
                 OutlinedTextField(medDose, { medDose = it }, Modifier.fillMaxWidth(), label = { Text(tr("ملاحظة على الدواء", "Note about the medicine")) },
