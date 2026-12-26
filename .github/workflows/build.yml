@@ -41,8 +41,10 @@ jobs:
           KEY_PASSWORD: poultry123
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* || "${{ inputs.release }}" == "true" ]]; then
-            gradle assembleRelease --no-daemon
+            # APK للتثبيت المباشر + AAB لـ Google Play
+            gradle assembleRelease bundleRelease --no-daemon
             cp app/build/outputs/apk/release/app-release.apk "PoultryTracker-$VERSION_NAME.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "PoultryTracker-$VERSION_NAME.aab"
           else
             gradle assembleDebug --no-daemon
             cp app/build/outputs/apk/debug/app-debug.apk "PoultryTracker-$VERSION_NAME.apk"
@@ -54,11 +56,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: PoultryTracker-${{ env.VERSION_NAME }}
-          path: PoultryTracker-*.apk
+          path: |
+            PoultryTracker-*.apk
+            PoultryTracker-*.aab
 
       - name: GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: PoultryTracker-*.apk
+          files: |
+            PoultryTracker-*.apk
+            PoultryTracker-*.aab
           generate_release_notes: true

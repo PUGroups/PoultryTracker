@@ -6,11 +6,11 @@ plugins {
 }
 android {
     namespace = "com.poultry.tracker"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         resourceConfigurations += listOf("ar", "en")   // لغات المكتبات: العربية والإنجليزية فقط
         applicationId = "com.poultry.tracker"
-        minSdk = 24; targetSdk = 35
+        minSdk = 24; targetSdk = 36
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("VERSION_NAME") ?: "1.0"
     }
