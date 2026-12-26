@@ -61,9 +61,14 @@ private val AppColors = lightColorScheme(
 )
 
 class MainActivity : ComponentActivity() {
+    private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Role.init(this)
+        Reminders.schedule(this)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = AppColors) {
@@ -115,6 +120,9 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     }
     var pricesOpen by remember { mutableStateOf(false) }
     var pinOpen by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var chickDialog by remember { mutableStateOf(false) }
+    var expenseDialog by remember { mutableStateOf(false) }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
         LazyColumn(
@@ -122,7 +130,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { RoleBar { pinOpen = true } }
+            item { RoleBar(onClick = { pinOpen = true }, onSettings = { settingsOpen = true }) }
             item { WarehouseBar(s, onSelect = { vm.select(it); starting = false },
                 onAdd = { whDialog = Warehouse(name = "") }, onEdit = { whDialog = it }) }
             if (s.warehouse == null) {
@@ -146,6 +154,10 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                 item { Header(s, unit) }
                 item { UnitSelector(unit, setUnit) }
                 item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }, onPrices = { pricesOpen = true }) }
+                if (Role.isOwner && s.result != null) item {
+                    ResultCard(s, onChick = { chickDialog = true }, onAddExpense = { expenseDialog = true },
+                        onDeleteExpense = { vm.deleteExpense(it) }, onPrices = { pricesOpen = true })
+                }
                 item {
                     if (cycle.isActive && !Role.isOwner) Row(
                         Modifier.fillMaxWidth().background(Green.copy(.1f), RoundedCornerShape(16.dp)).padding(12.dp),
@@ -219,6 +231,11 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             stock = s.stock, startShortage = shortMode)
     }
     if (pinOpen) PinDialog { pinOpen = false }
+    if (settingsOpen) SettingsDialog { settingsOpen = false }
+    if (chickDialog && cycle != null) AmountDialog("ثمن الكتاكيت الإجمالي (دج)", Icons.Rounded.EggAlt, cycle.chickCost,
+        onDismiss = { chickDialog = false }) { _, v -> vm.setChickCost(cycle, v); chickDialog = false }
+    if (expenseDialog) AmountDialog("مصروف إضافي (دج)", Icons.Rounded.ReceiptLong, 0.0, withTitle = true,
+        onDismiss = { expenseDialog = false }) { t, v -> vm.addExpense(t, v); expenseDialog = false }
     if (pricesOpen) PricesDialog(s.medStock.map { it.name }, onDismiss = { pricesOpen = false },
         onApply = { importScope.launch { val n = DataTransfer.applyPrices(ctx); importMsg = "تم تسعير $n توصيل بلا ثمن" } })
     importMsg?.let { m ->
@@ -303,7 +320,7 @@ private fun PricesDialog(medNames: List<String>, onDismiss: () -> Unit, onApply:
 
 /** شريط الوضع الحالي: العامل أو صاحب العمل */
 @Composable
-private fun RoleBar(onClick: () -> Unit) {
+private fun RoleBar(onClick: () -> Unit, onSettings: () -> Unit) {
     val owner = Role.isOwner
     Surface(onClick = onClick, shape = RoundedCornerShape(14.dp), color = if (owner) Brown.copy(.12f) else Green.copy(.12f)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -312,8 +329,125 @@ private fun RoleBar(onClick: () -> Unit) {
                 color = if (owner) Brown else Green, modifier = Modifier.weight(1f))
             Icon(if (owner) Icons.Rounded.LockOpen else Icons.Rounded.Lock, null, tint = Color.Gray, modifier = Modifier.size(18.dp))
             Text(if (owner) " قفل" else " فتح", color = Color.Gray, fontSize = 13.sp)
+            if (owner) IconButton(onSettings, Modifier.size(36.dp)) { Icon(Icons.Rounded.Settings, "الإعدادات", tint = Brown) }
         }
     }
+}
+
+/** نتيجة الدورة: المداخيل والمصاريف والربح (صاحب العمل) */
+@Composable
+private fun ResultCard(s: UiState, onChick: () -> Unit, onAddExpense: () -> Unit, onDeleteExpense: (Expense) -> Unit, onPrices: () -> Unit) {
+    val r = s.result ?: return
+    val c = s.cycle ?: return
+    ElevatedCard(shape = RoundedCornerShape(22.dp), colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Analytics, null, tint = Blue)
+                Text(if (c.isActive) "  التكاليف حتى الآن" else "  نتيجة الدورة", fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                    modifier = Modifier.weight(1f))
+                TextButton(onAddExpense) { Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp)); Text(" مصروف") }
+            }
+            @Composable fun line(icon: ImageVector, color: Color, label: String, v: Double, onClick: (() -> Unit)? = null) =
+                Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
+                    Text("  $label", Modifier.weight(1f), fontSize = 14.sp)
+                    Text("${fmt(Math.round(v).toDouble())} دج", fontWeight = FontWeight.SemiBold)
+                    if (onClick != null) Icon(Icons.Rounded.Edit, null, tint = Color.Gray, modifier = Modifier.padding(start = 6.dp).size(14.dp))
+                }
+            line(Icons.Rounded.EggAlt, Amber, "الكتاكيت", r.chicks, onChick)
+            line(Icons.Rounded.Grass, Amber, "العلف المستهلك", r.feed)
+            if (s.warehouse?.cityGas != true) line(Icons.Rounded.LocalFireDepartment, Orange, "الغاز المستهلك", r.gas)
+            line(Icons.Rounded.Medication, Purple, "الأدوية المستعملة", r.meds)
+            line(Icons.Rounded.Forest, Color(0xFF92400E), "النجارة والتبن", r.litter)
+            line(Icons.Rounded.Badge, Green, "مصروف العامل", r.worker)
+            s.expenses.forEach { e ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.ReceiptLong, null, tint = Color.Gray, modifier = Modifier.size(18.dp))
+                    Text("  ${e.title}", Modifier.weight(1f), fontSize = 14.sp)
+                    Text("${fmt(e.amount)} دج", fontWeight = FontWeight.SemiBold)
+                    IconButton({ onDeleteExpense(e) }, Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, null, tint = Red, modifier = Modifier.size(16.dp)) }
+                }
+            }
+            HorizontalDivider()
+            Row { Text("مجموع التكاليف", Modifier.weight(1f), fontWeight = FontWeight.Bold); Text("${fmt(Math.round(r.costs).toDouble())} دج", fontWeight = FontWeight.Bold) }
+            if (!c.isActive) {
+                Row { Text("مبلغ البيع", Modifier.weight(1f)); Text("${fmt(r.income)} دج") }
+                Row(Modifier.fillMaxWidth().background((if (r.profit >= 0) Green else Red).copy(.1f), RoundedCornerShape(12.dp)).padding(10.dp)) {
+                    Text(if (r.profit >= 0) "الربح الصافي" else "الخسارة", Modifier.weight(1f), fontWeight = FontWeight.Bold,
+                        color = if (r.profit >= 0) Green else Red)
+                    Text("${fmt(Math.round(kotlin.math.abs(r.profit)).toDouble())} دج", fontWeight = FontWeight.ExtraBold,
+                        color = if (r.profit >= 0) Green else Red)
+                }
+                if (c.soldCount > 0) Text("تكلفة الطائر الواحد: ${fmt(Math.round(r.costs / c.soldCount).toDouble())} دج", fontSize = 12.sp, color = Color.Gray)
+            }
+            if (r.missingPrices.isNotEmpty()) Surface(onClick = onPrices, shape = RoundedCornerShape(10.dp), color = Orange.copy(.1f)) {
+                Text("أسعار ناقصة في قائمة الأسعار: ${r.missingPrices.joinToString("، ")} — اضغط لإضافتها",
+                    Modifier.padding(8.dp), fontSize = 12.sp, color = Orange)
+            }
+        }
+    }
+}
+
+/** نافذة مبلغ (مع عنوان اختياري) */
+@Composable
+private fun AmountDialog(title: String, icon: ImageVector, initial: Double, withTitle: Boolean = false,
+                         onDismiss: () -> Unit, onOk: (String, Double) -> Unit) {
+    var t by remember { mutableStateOf("") }
+    var v by remember { mutableStateOf(if (initial > 0) fmt(initial) else "") }
+    AlertDialog(onDismissRequest = onDismiss, icon = { Icon(icon, null, tint = Brown) }, title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (withTitle) {
+                    Field("البيان (كهرباء، نقل، ...)", t, { t = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("كهرباء", "نقل", "ماء", "طبيب بيطري", "صيانة", "كراء").forEach { x -> SuggestionChip({ t = x }, { Text(x) }) }
+                    }
+                }
+                Field("المبلغ (دج)", v, { v = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+            }
+        },
+        confirmButton = { Button({ val a = v.toDoubleOrNull() ?: 0.0; if (!withTitle || (t.isNotBlank() && a > 0)) onOk(t.trim(), a) }) { Text("حفظ") } },
+        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
+}
+
+/** إعدادات صاحب العمل */
+@Composable
+private fun SettingsDialog(onDismiss: () -> Unit) {
+    var vac by remember { mutableStateOf(Settings.vaccineDays.joinToString("، ")) }
+    var mort by remember { mutableStateOf(fmt(Settings.mortalityAlert)) }
+    var low by remember { mutableStateOf(fmt(Settings.lowStockDays)) }
+    var hour by remember { mutableStateOf("${Settings.reminderHour}") }
+    var notif by remember { mutableStateOf(Settings.notifications) }
+    AlertDialog(onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Settings, null, tint = Brown) },
+        title = { Text("الإعدادات") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Field("أيام التلقيح (مثال: 7، 14، 21)", vac, { vac = it }, Icons.Rounded.Vaccines, Modifier.fillMaxWidth(), KeyboardType.Text)
+                Field("تنبيه النفوق المرتفع عند (%) في اليوم", mort, { mort = it }, Icons.Rounded.Warning, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Field("تنبيه المخزون عندما يكفي (أيام)", low, { low = it }, Icons.Rounded.Inventory2, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Field("ساعة التذكير بالتسجيل (0-23)", hour, { hour = it }, Icons.Rounded.Alarm, Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Notifications, null, tint = Brown)
+                    Text("  الإشعارات", Modifier.weight(1f))
+                    Switch(notif, { notif = it })
+                }
+                Text("الإشعارات: موعد الفكسين، نفاد المخزون، نفوق مرتفع، ويوم لم يُسجَّل.", fontSize = 12.sp, color = Color.Gray)
+            }
+        },
+        confirmButton = {
+            Button({
+                vac.split(Regex("[،,\\s]+")).mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..90 }
+                    .takeIf { it.isNotEmpty() }?.let { Settings.vaccineDays = it }
+                mort.toDoubleOrNull()?.takeIf { it > 0 }?.let { Settings.mortalityAlert = it }
+                low.toDoubleOrNull()?.takeIf { it >= 0 }?.let { Settings.lowStockDays = it }
+                hour.toIntOrNull()?.takeIf { it in 0..23 }?.let { Settings.reminderHour = it }
+                Settings.notifications = notif
+                onDismiss()
+            }) { Text("حفظ") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
 }
 
 /** بطاقة لما يحتاج صاحب العمل */
@@ -472,6 +606,13 @@ private fun Header(s: UiState, u: FeedUnit) {
             Spacer(Modifier.height(10.dp))
             Text("العمر: اليوم ${c.age} — $label", color = Color.White.copy(.9f))
             Text("$remaining $label حيّة", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+            s.items.firstOrNull()?.let { t -> t.mortality?.takeIf { it > Settings.mortalityAlert }?.let { m ->
+                IconLine(Icons.Rounded.Warning, "نفوق مرتفع اليوم: ${t.record?.day?.dead} (${fmt(Math.round(m * 10) / 10.0)}%)", Color.White)
+            } }
+            s.weight?.let { w ->
+                IconLine(Icons.Rounded.Scale, "الوزن ${w.grams} غ (يوم ${w.day}) · المعيار ${w.ref} غ" +
+                    (w.fcr?.let { " · FCR ${fmt(Math.round(it * 100) / 100.0)}" } ?: ""), Color.White)
+            }
             if (c.isActive) VACCINE_DAYS.firstOrNull { it >= c.age }?.let { v ->
                 IconLine(Icons.Rounded.Vaccines, if (v == c.age) "اليوم موعد الفكسين" else "الفكسين القادم: اليوم $v (بعد ${v - c.age} أيام)", Color.White)
             } else {
@@ -510,7 +651,11 @@ private fun MiniStat(label: String, value: String, m: Modifier) =
 private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean, locked: Boolean = false, onClick: () -> Unit) {
     val r = d.record?.day
     ElevatedCard(onClick = onClick, shape = RoundedCornerShape(22.dp),
-        modifier = if (isToday) Modifier.border(2.dp, Amber, RoundedCornerShape(22.dp)) else Modifier,
+        modifier = when {
+            (d.mortality ?: 0.0) > Settings.mortalityAlert -> Modifier.border(2.dp, Red, RoundedCornerShape(22.dp))
+            isToday -> Modifier.border(2.dp, Amber, RoundedCornerShape(22.dp))
+            else -> Modifier
+        },
         colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -523,6 +668,8 @@ private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean,
                     Text((if (isToday) "اليوم · " else "") + "اليوم ${d.dayNumber} · ${d.label}", fontWeight = FontWeight.Bold)
                     Text(d.date, color = Color.Gray, fontSize = 12.sp)
                 }
+                if ((d.mortality ?: 0.0) > Settings.mortalityAlert) Icon(Icons.Rounded.Warning, "نفوق مرتفع", tint = Red)
+                if ((r?.avgWeight ?: 0) > 0) Icon(Icons.Rounded.Scale, "وزن", tint = Blue)
                 if (d.isVaccineDay) Icon(Icons.Rounded.Vaccines, "فكسين", tint = Purple)
                 if (r == null) Icon(Icons.Rounded.EditNote, "لم يُسجّل", tint = Color.Gray)
                 if (locked) Icon(Icons.Rounded.Lock, "مقفل", tint = Color.Gray)
@@ -588,6 +735,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
     var gas by remember { mutableIntStateOf(d.gasCylinders) }
     var dead by remember { mutableStateOf("${d.dead}") }
     var missing by remember { mutableStateOf(if (d.missing > 0) "${d.missing}" else "") }
+    var weight by remember { mutableStateOf(if (d.avgWeight > 0) "${d.avgWeight}" else "") }
     var expense by remember { mutableStateOf(fmt(d.expense)) }
     var note by remember { mutableStateOf(d.expenseNote) }
     val meds = remember { mutableStateListOf<Medicine>().apply { item.record?.meds?.let { addAll(it) } } }
@@ -654,6 +802,9 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 Text("العدد في بداية اليوم: ${item.birdsStart}", color = Color.Gray)
                 Field("الميت اليوم", dead, { dead = it }, Icons.Rounded.HeartBroken, Modifier.fillMaxWidth())
                 Text("المتبقي الكلي: $remainingBirds $label", color = Green, fontWeight = FontWeight.Bold)
+                Field("متوسط وزن العيّنة (غ) — اختياري", weight, { weight = it }, Icons.Rounded.Scale, Modifier.fillMaxWidth())
+                Text("زن 10 طيور أو أكثر واقسم على عددها. المعيار التقريبي لليوم ${item.dayNumber}: ${refWeight(item.dayNumber)} غ",
+                    fontSize = 12.sp, color = Color.Gray)
 
                 Section(Icons.Rounded.Grass, "الأكل (${u.label})", Amber)
                 UnitSelector(u, switchUnit)
@@ -801,7 +952,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 Button(onClick = {
                     onSave(d.copy(
                         feedConsumed = u.toKg(feedUsed.toDoubleOrNull() ?: 0.0),
-                        gasCylinders = if (cityGas) 0 else gas, dead = dead.toIntOrNull() ?: 0, missing = missing.toIntOrNull() ?: 0,
+                        gasCylinders = if (cityGas) 0 else gas, dead = dead.toIntOrNull() ?: 0, missing = missing.toIntOrNull() ?: 0, avgWeight = weight.toIntOrNull() ?: 0,
                         expense = expense.toDoubleOrNull() ?: 0.0, expenseNote = note
                     ), meds.toList(), notes.toList())
                 }, Modifier.fillMaxWidth().height(52.dp).padding(top = 4.dp), shape = RoundedCornerShape(16.dp)) {

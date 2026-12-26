@@ -61,7 +61,7 @@ object DataTransfer {
                 days.put(JSONObject()
                     .put("dayNumber", r.dayNumber).put("feedConsumed", r.feedConsumed)
                     .put("gasCylinders", r.gasCylinders).put("dead", r.dead).put("missing", r.missing)
-                    .put("expense", r.expense).put("expenseNote", r.expenseNote)
+                    .put("expense", r.expense).put("expenseNote", r.expenseNote).put("avgWeight", r.avgWeight)
                     .put("meds", JSONArray().apply {
                         d.meds.forEach { m ->
                             put(JSONObject().put("name", m.name).put("dose", m.dose).put("type", m.type.name)
@@ -79,6 +79,12 @@ object DataTransfer {
             }
             val cj = JSONObject().put("name", c.name).put("startEpochDay", c.startEpochDay)
                 .put("initialBirds", c.initialBirds).put("days", days)
+            if (full) {
+                cj.put("chickCost", c.chickCost)
+                cj.put("expenses", JSONArray().apply {
+                    dao.expensesOnce(c.id).forEach { e -> put(JSONObject().put("epochDay", e.epochDay).put("title", e.title).put("amount", e.amount)) }
+                })
+            }
             if (full && c.soldEpochDay != null)
                 cj.put("soldEpochDay", c.soldEpochDay).put("soldCount", c.soldCount).put("soldAmount", c.soldAmount)
             cycles.put(cj)
@@ -213,7 +219,8 @@ object DataTransfer {
                 cycleId = cycleId, dayNumber = num,
                 feedConsumed = dj.optDouble("feedConsumed", 0.0), gasCylinders = dj.optInt("gasCylinders"),
                 dead = dj.optInt("dead"), missing = dj.optInt("missing"),
-                expense = dj.optDouble("expense", 0.0), expenseNote = dj.optString("expenseNote")))
+                expense = dj.optDouble("expense", 0.0), expenseNote = dj.optString("expenseNote"),
+                avgWeight = dj.optInt("avgWeight")))
             dj.optJSONArray("meds")?.let { a ->
                 for (k in 0 until a.length()) {
                     val m = a.getJSONObject(k)
@@ -329,7 +336,14 @@ object DataTransfer {
                 val cid = dao.insertCycle(Cycle(warehouseId = wid, name = cj.getString("name"),
                     startEpochDay = cj.getLong("startEpochDay"), initialBirds = cj.getInt("initialBirds"),
                     soldEpochDay = if (cj.has("soldEpochDay")) cj.getLong("soldEpochDay") else null,
-                    soldCount = cj.optInt("soldCount"), soldAmount = cj.optDouble("soldAmount", 0.0)))
+                    soldCount = cj.optInt("soldCount"), soldAmount = cj.optDouble("soldAmount", 0.0),
+                    chickCost = cj.optDouble("chickCost", 0.0)))
+                cj.optJSONArray("expenses")?.let { a ->
+                    for (k in 0 until a.length()) {
+                        val e = a.getJSONObject(k)
+                        dao.insertExpense(Expense(cycleId = cid, epochDay = e.getLong("epochDay"), title = e.getString("title"), amount = e.getDouble("amount")))
+                    }
+                }
                 nCycles++
                 nDays += writeDays(ctx, dao, pkg, cid, cj.getJSONArray("days"))
             }

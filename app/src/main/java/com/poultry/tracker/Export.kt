@@ -69,6 +69,15 @@ object Exporter {
             }
             row()
             row("ملخص الدورة")
+            days.values.filter { it.day.avgWeight > 0 }.maxByOrNull { it.day.dayNumber }?.let { wr ->
+                row("آخر وزن للعيّنة (غ)", wr.day.avgWeight, "اليوم", wr.day.dayNumber, "المعيار التقريبي (غ)", refWeight(wr.day.dayNumber))
+            }
+            if (Role.isOwner) {
+                val res = cycleResult(c, days.values, dao.expensesOnce(c.id), w.cityGas)
+                row("ثمن الكتاكيت", res.chicks, "العلف", res.feed, "الغاز", res.gas, "الأدوية", res.meds)
+                row("النجارة والتبن", res.litter, "مصروف العامل", res.worker, "مصاريف أخرى", res.other)
+                row("مجموع التكاليف", res.costs, "الربح الصافي", if (c.isActive) "" else res.profit)
+            }
             row("إجمالي الميت", dead, "نسبة النفوق %",
                 if (c.initialBirds > 0) num(dead * 100.0 / c.initialBirds) else "")
             row("إجمالي الأكل المستهلك (كغ)", feed, "الأكل لكل طائر حي (كغ)", if (birds > 0) num(feed / birds) else "")

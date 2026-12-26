@@ -202,9 +202,34 @@ td.txt { text-align:right; }
             val straw = notes.filter { it.kind == NoteKind.STRAW }.sumOf { it.count }
             if (straw > 0) sb.append(kpi(I_GRASS, STRAW, "التبن", "$straw قطعة"))
             sb.append(kpi(I_VIRUS, RED, "حالات مرض", "$sick"))
+            recs.filter { it.day.avgWeight > 0 }.maxByOrNull { it.day.dayNumber }?.let { wr ->
+                val dN = wr.day.dayNumber
+                val aliveAt = c.initialBirds - recs.filter { it.day.dayNumber <= dN }.sumOf { it.day.dead + it.day.missing }
+                val feedAt = recs.filter { it.day.dayNumber <= dN }.sumOf { it.day.feedConsumed }
+                val meat = aliveAt * wr.day.avgWeight / 1000.0
+                sb.append(kpi(I_BIRD, BLUE, "الوزن (يوم $dN) · المعيار ${refWeight(dN)} غ", "${wr.day.avgWeight} غ",
+                    if (meat > 0 && feedAt > 0) "FCR ${n(Math.round(feedAt / meat * 100) / 100.0)}" else ""))
+            }
             if (!c.isActive && Role.isOwner) sb.append(kpi(I_MONEY, BLUE, "بيع ${c.soldCount}", "${n(c.soldAmount)} دج",
                 "الصافي ${n(c.soldAmount - expense - litter.sumOf { it.amount })} دج"))
             sb.append("</div>")
+
+            // نتيجة الدورة (صاحب العمل)
+            if (Role.isOwner) {
+                val res = cycleResult(c, recs, dao.expensesOnce(c.id), w.cityGas)
+                sb.append("""<div class="chart"><div class="ch-title">${icon(I_MONEY, BLUE, 18)}<span>${if (c.isActive) "التكاليف حتى الآن" else "نتيجة الدورة"}</span></div><table>""")
+                fun r(l: String, v: Double) = sb.append("<tr><td class=\"txt\">$l</td><td>${n(Math.round(v).toDouble())} دج</td></tr>")
+                r("الكتاكيت", res.chicks); r("العلف", res.feed); if (!w.cityGas) r("الغاز", res.gas); r("الأدوية", res.meds)
+                r("النجارة والتبن", res.litter); r("مصروف العامل", res.worker)
+                dao.expensesOnce(c.id).forEach { r(esc(it.title), it.amount) }
+                sb.append("<tr><td class=\"txt\"><b>مجموع التكاليف</b></td><td><b>${n(Math.round(res.costs).toDouble())} دج</b></td></tr>")
+                if (!c.isActive) {
+                    r("مبلغ البيع", res.income)
+                    val col = if (res.profit >= 0) GREEN else RED
+                    sb.append("<tr><td class=\"txt\" style=\"color:$col\"><b>${if (res.profit >= 0) "الربح الصافي" else "الخسارة"}</b></td><td style=\"color:$col\"><b>${n(Math.round(kotlin.math.abs(res.profit)).toDouble())} دج</b></td></tr>")
+                }
+                sb.append("</table></div>")
+            }
 
             // رسوم بيانية
             val range = 1..c.age

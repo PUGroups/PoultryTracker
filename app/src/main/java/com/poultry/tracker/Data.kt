@@ -23,6 +23,7 @@ object Role {
         if (prefs!!.getString("installId", null) == null)
             prefs!!.edit().putString("installId", java.util.UUID.randomUUID().toString()).apply()
         Prices.init(ctx)
+        Settings.init(ctx)
     }
 
     // ---- مفتاح المزرعة: مشتق من رمز صاحب العمل، نفس الرمز = نفس المفتاح على كل الهواتف ----
@@ -151,7 +152,8 @@ data class Cycle(
     val initialBirds: Int,            // عدد الكتاكيت عند البداية
     val soldEpochDay: Long? = null,   // تاريخ البيع (null = الدورة جارية)
     val soldCount: Int = 0,
-    val soldAmount: Double = 0.0
+    val soldAmount: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val chickCost: Double = 0.0   // ثمن الكتاكيت الإجمالي
 ) {
     val isActive get() = soldEpochDay == null
     /** الفرق بين المتبقي حسب السجل والمُباع فعلاً (يُحسب عند البيع) */
@@ -178,7 +180,8 @@ data class DayRecord(
     val dead: Int = 0,                // الميت
     @ColumnInfo(defaultValue = "0") val missing: Int = 0,   // مفقود: اختفى أو أكلته حيوانات
     val expense: Double = 0.0,        // مصروف العامل
-    val expenseNote: String = ""
+    val expenseNote: String = "",
+    @ColumnInfo(defaultValue = "0") val avgWeight: Int = 0   // متوسط وزن العيّنة (غ)، 0 = لم يُوزن
 ) {
     val feedRemaining get() = feedTotal - feedConsumed
 }
@@ -240,7 +243,55 @@ data class DayWithMeds(
     @Relation(parentColumn = "id", entityColumn = "dayId") val notes: List<DayNote> = emptyList()
 )
 
-val VACCINE_DAYS = listOf(7, 14, 21)
+val VACCINE_DAYS: List<Int> get() = Settings.vaccineDays
+
+/** إعدادات صاحب العمل */
+object Settings {
+    private var prefs: android.content.SharedPreferences? = null
+    fun init(ctx: Context) { prefs = ctx.getSharedPreferences("settings2", Context.MODE_PRIVATE) }
+    /** أيام التلقيح (افتراضياً 7، 14، 21) */
+    var vaccineDays: List<Int>
+        get() = prefs?.getString("vaccineDays", null)?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.sorted()
+            ?: listOf(7, 14, 21)
+        set(v) { prefs?.edit()?.putString("vaccineDays", v.distinct().sorted().joinToString(","))?.apply() }
+    /** نسبة النفوق اليومي التي تُعتبر مرتفعة (%) */
+    var mortalityAlert: Double
+        get() = prefs?.getFloat("mortality", 1f)?.toDouble() ?: 1.0
+        set(v) { prefs?.edit()?.putFloat("mortality", v.toFloat())?.apply() }
+    /** التنبيه عندما يكفي المخزون هذا العدد من الأيام أو أقل */
+    var lowStockDays: Double
+        get() = prefs?.getFloat("lowDays", 2f)?.toDouble() ?: 2.0
+        set(v) { prefs?.edit()?.putFloat("lowDays", v.toFloat())?.apply() }
+    /** ساعة التذكير إذا لم يُسجَّل اليوم */
+    var reminderHour: Int
+        get() = prefs?.getInt("reminderHour", 19) ?: 19
+        set(v) { prefs?.edit()?.putInt("reminderHour", v)?.apply() }
+    var notifications: Boolean
+        get() = prefs?.getBoolean("notifications", true) ?: true
+        set(v) { prefs?.edit()?.putBoolean("notifications", v)?.apply() }
+}
+
+/** الوزن المرجعي التقريبي (غ) حسب العمر — دجاج اللحم الحديث */
+private val REF_WEIGHTS = listOf(0 to 42, 7 to 190, 14 to 480, 21 to 950, 28 to 1550, 35 to 2200, 42 to 2900, 49 to 3500)
+fun refWeight(day: Int): Int {
+    val (a, b) = REF_WEIGHTS.zipWithNext().firstOrNull { day in it.first.first..it.second.first }
+        ?: return REF_WEIGHTS.last().second
+    return a.second + (b.second - a.second) * (day - a.first) / (b.first - a.first)
+}
+
+/** مصروف إضافي على الدورة (كهرباء، نقل، ...) — لصاحب العمل */
+@Entity(
+    tableName = "expenses",
+    foreignKeys = [ForeignKey(Cycle::class, ["id"], ["cycleId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("cycleId")]
+)
+data class Expense(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cycleId: Long,
+    val epochDay: Long,
+    val title: String,
+    val amount: Double
+)
 fun birdLabel(dayNumber: Int) = if (dayNumber <= 21) "كتاكيت" else "دجاج"
 
 class Converters {
@@ -283,6 +334,11 @@ interface PoultryDao {
     suspend fun deliveriesOnce(wid: Long): List<Delivery>
     @Insert suspend fun insertDelivery(d: Delivery)
     @Update suspend fun updateDelivery(d: Delivery)
+    @Query("SELECT * FROM expenses WHERE cycleId = :cid ORDER BY epochDay") fun expenses(cid: Long): Flow<List<Expense>>
+    @Query("SELECT * FROM expenses WHERE cycleId = :cid ORDER BY epochDay") suspend fun expensesOnce(cid: Long): List<Expense>
+    @Insert suspend fun insertExpense(e: Expense)
+    @Delete suspend fun deleteExpense(e: Expense)
+    @Query("SELECT * FROM cycles") suspend fun cyclesOnce(): List<Cycle>
     @Query("SELECT * FROM warehouses WHERE uid = :uid LIMIT 1") suspend fun warehouseByUid(uid: String): Warehouse?
     @Query("SELECT * FROM warehouses") suspend fun warehousesOnce(): List<Warehouse>
     @Query("SELECT photoPath FROM medicines WHERE dayId = :dayId AND photoPath IS NOT NULL") suspend fun medPhotos(dayId: Long): List<String>
@@ -335,6 +391,18 @@ val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
     }
 }
 
+/** الوزن، ثمن الكتاكيت، والمصاريف الإضافية */
+val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE days ADD COLUMN avgWeight INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE cycles ADD COLUMN chickCost REAL NOT NULL DEFAULT 0")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `expenses` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`cycleId` INTEGER NOT NULL, `epochDay` INTEGER NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, " +
+            "FOREIGN KEY(`cycleId`) REFERENCES `cycles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_expenses_cycleId` ON `expenses` (`cycleId`)")
+    }
+}
+
 /** معرّفات ثابتة للمستودعات والتوصيلات + تأكيد التوصيلات */
 val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -353,7 +421,7 @@ val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
     }
 }
 
-@Database(entities = [Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 9)
+@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 10)
 @TypeConverters(Converters::class)
 abstract class PoultryDb : RoomDatabase() {
     abstract fun dao(): PoultryDao
@@ -361,7 +429,7 @@ abstract class PoultryDb : RoomDatabase() {
         @Volatile private var inst: PoultryDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c, PoultryDb::class.java, "poultry.db")
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .fallbackToDestructiveMigrationFrom(1, 2, 3).build().also { inst = it }
         }
     }

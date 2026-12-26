@@ -18,6 +18,47 @@ data class DayItem(
 ) {
     val label get() = birdLabel(dayNumber)
     val isVaccineDay get() = dayNumber in VACCINE_DAYS
+    /** نسبة النفوق في هذا اليوم (%) */
+    val mortality: Double? get() = record?.day?.dead?.takeIf { it > 0 && birdsStart > 0 }?.let { it * 100.0 / birdsStart }
+}
+
+/** آخر وزن للعيّنة ومؤشر التحويل الغذائي */
+data class WeightInfo(val day: Int, val grams: Int, val ref: Int, val fcr: Double?) {
+    val vsRef get() = if (ref > 0) (grams - ref) * 100.0 / ref else 0.0
+}
+
+/** حساب نتيجة الدورة: المداخيل − كل المصاريف (حسب قائمة الأسعار) */
+data class CycleResult(
+    val income: Double, val chicks: Double, val feed: Double, val gas: Double, val meds: Double,
+    val litter: Double, val worker: Double, val other: Double, val missingPrices: List<String>
+) {
+    val costs get() = chicks + feed + gas + meds + litter + worker + other
+    val profit get() = income - costs
+}
+
+fun cycleResult(c: Cycle, recs: Collection<DayWithMeds>, expenses: List<Expense>, cityGas: Boolean): CycleResult {
+    val feedKg = recs.sumOf { it.day.feedConsumed }
+    val gas = recs.sumOf { it.day.gasCylinders }.toDouble()
+    val notes = recs.flatMap { it.notes }
+    val litter = notes.filter { it.kind == NoteKind.LITTER }.sumOf { it.count }.toDouble()
+    val straw = notes.filter { it.kind == NoteKind.STRAW }.sumOf { it.count }.toDouble()
+    val meds = recs.flatMap { it.meds }
+    val missing = mutableListOf<String>()
+    fun cost(k: StockKind, name: String, q: Double): Double {
+        if (q <= 0) return 0.0
+        val v = Prices.costOf(k, name, q)
+        if (v == 0.0) missing += if (k == StockKind.MEDICINE) name else k.label
+        return v
+    }
+    return CycleResult(
+        income = c.soldAmount, chicks = c.chickCost,
+        feed = cost(StockKind.FEED, "", feedKg),
+        gas = if (cityGas) 0.0 else cost(StockKind.GAS, "", gas),
+        meds = meds.groupBy { it.name.trim().lowercase() }.values.sumOf { g -> cost(StockKind.MEDICINE, g.first().name, g.sumOf { it.consumed }) },
+        litter = cost(StockKind.LITTER, "", litter) + cost(StockKind.STRAW, "", straw),
+        worker = recs.sumOf { it.day.expense },
+        other = expenses.sumOf { it.amount },
+        missingPrices = missing.distinct())
 }
 
 /** سطر مخزون: ما وصل − ما استُهلك، مع تقدير الأيام المتبقية */
@@ -31,8 +72,7 @@ data class StockLine(
 ) {
     val stock get() = received - used
     val daysLeft get() = perDay?.takeIf { it > 0 }?.let { (stock / it).coerceAtLeast(0.0) }
-    val isLow get() = stock <= 0.0001 || (daysLeft != null && daysLeft!! <= LOW_DAYS)
-    companion object { const val LOW_DAYS = 2.0 }
+    val isLow get() = stock <= 0.0001 || (daysLeft != null && daysLeft!! <= Settings.lowStockDays)
 }
 
 data class UiState(
@@ -52,7 +92,10 @@ data class UiState(
     val lastCleaningDay: Int? = null,
     val diseaseCases: Int = 0,
     val stock: List<StockLine> = emptyList(),
-    val deliveries: List<Delivery> = emptyList()
+    val deliveries: List<Delivery> = emptyList(),
+    val expenses: List<Expense> = emptyList(),
+    val weight: WeightInfo? = null,
+    val result: CycleResult? = null
 ) {
     /** المتبقي حسب السجل (آخر يوم) */
     val remaining get() = items.firstOrNull()?.birdsRemaining ?: (cycle?.initialBirds ?: 0)
@@ -68,6 +111,50 @@ data class UiState(
 }
 
 private fun key(n: String) = n.trim().lowercase()
+
+/** المخزون = كل ما وصل للمستودع − كل ما استُهلك فيه (عبر كل الدورات) */
+fun buildStock(w: Warehouse, c: Cycle?, allDays: List<DayWithMeds>, dels: List<Delivery>): List<StockLine> {
+    val current = allDays.filter { it.day.cycleId == c?.id && c.isActive }
+    // آخر 3 أيام مسجّلة في الدورة الجارية لحساب المعدّل
+    val recent = current.sortedByDescending { it.day.dayNumber }.take(3)
+    fun recentAvg(sel: (DayWithMeds) -> Double): Double? =
+        if (recent.isEmpty()) null else recent.sumOf(sel) / recent.size
+
+    val lines = mutableListOf<StockLine>()
+    lines += StockLine(StockKind.FEED, "العلف", "كغ",
+        dels.filter { it.kind == StockKind.FEED }.sumOf { it.quantity },
+        allDays.sumOf { it.day.feedConsumed },
+        recentAvg { it.day.feedConsumed })
+
+    if (!w.cityGas) {
+        val gasUsedNow = current.sumOf { it.day.gasCylinders }
+        lines += StockLine(StockKind.GAS, "اسطوانات الغاز", "اسطوانة",
+            dels.filter { it.kind == StockKind.GAS }.sumOf { it.quantity },
+            allDays.sumOf { it.day.gasCylinders }.toDouble(),
+            if (c != null && c.isActive && gasUsedNow > 0) gasUsedNow.toDouble() / c.age else null)
+    }
+
+    // النجارة والتبن: ما وصل − ما فُرش (من ملاحظات اليوم)
+    listOf(StockKind.LITTER to NoteKind.LITTER, StockKind.STRAW to NoteKind.STRAW).forEach { (sk, nk) ->
+        val recentUse = recent.sumOf { r -> r.notes.filter { it.kind == nk }.sumOf { it.count } }
+        lines += StockLine(sk, sk.label, sk.unit,
+            dels.filter { it.kind == sk }.sumOf { it.quantity },
+            allDays.sumOf { r -> r.notes.filter { it.kind == nk }.sumOf { it.count } }.toDouble(),
+            if (recentUse > 0) recentUse.toDouble() / recent.size else null)
+    }
+
+    val medDels = dels.filter { it.kind == StockKind.MEDICINE }.groupBy { key(it.itemName) }
+    val allMeds = allDays.flatMap { it.meds }.groupBy { key(it.name) }
+    medDels.forEach { (k, ds) ->
+        val used = allMeds[k]?.sumOf { it.consumed } ?: 0.0
+        val recentUse = recent.sumOf { r -> r.meds.filter { key(it.name) == k }.sumOf { it.consumed } }
+        lines += StockLine(StockKind.MEDICINE, ds.first().itemName.trim(), ds.first().unit,
+            ds.sumOf { it.quantity }, used,
+            if (recentUse > 0) recentUse / recent.size else null)
+    }
+    return lines
+}
+
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -89,10 +176,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Triple(UiState(warehouses = ws, warehouse = w, activeAges = ages), c, mine)
     }.flatMapLatest { (base, c, mine) ->
         val w = base.warehouse ?: return@flatMapLatest flowOf(base)
-        combine(dao.warehouseDays(w.id), dao.deliveries(w.id)) { allDays, dels ->
+        val exps = if (c == null) flowOf(emptyList()) else dao.expenses(c.id)
+        combine(dao.warehouseDays(w.id), dao.deliveries(w.id), exps) { allDays, dels, ex ->
             val stock = buildStock(w, c, allDays, dels)
             if (c == null) base.copy(pastCycles = mine, stock = stock, deliveries = dels)
-            else build(base, c, allDays.filter { it.day.cycleId == c.id }, mine).copy(stock = stock, deliveries = dels)
+            else {
+                val recs = allDays.filter { it.day.cycleId == c.id }
+                build(base, c, recs, mine).let { st ->
+                    st.copy(stock = stock, deliveries = dels, expenses = ex,
+                        result = cycleResult(c, recs, ex, w.cityGas), weight = weightInfo(st.items, recs))
+                }
+            }
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState())
 
@@ -119,48 +213,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    /** المخزون = كل ما وصل للمستودع − كل ما استُهلك فيه (عبر كل الدورات) */
-    private fun buildStock(w: Warehouse, c: Cycle?, allDays: List<DayWithMeds>, dels: List<Delivery>): List<StockLine> {
-        val current = allDays.filter { it.day.cycleId == c?.id && c.isActive }
-        // آخر 3 أيام مسجّلة في الدورة الجارية لحساب المعدّل
-        val recent = current.sortedByDescending { it.day.dayNumber }.take(3)
-        fun recentAvg(sel: (DayWithMeds) -> Double): Double? =
-            if (recent.isEmpty()) null else recent.sumOf(sel) / recent.size
-
-        val lines = mutableListOf<StockLine>()
-        lines += StockLine(StockKind.FEED, "العلف", "كغ",
-            dels.filter { it.kind == StockKind.FEED }.sumOf { it.quantity },
-            allDays.sumOf { it.day.feedConsumed },
-            recentAvg { it.day.feedConsumed })
-
-        if (!w.cityGas) {
-            val gasUsedNow = current.sumOf { it.day.gasCylinders }
-            lines += StockLine(StockKind.GAS, "اسطوانات الغاز", "اسطوانة",
-                dels.filter { it.kind == StockKind.GAS }.sumOf { it.quantity },
-                allDays.sumOf { it.day.gasCylinders }.toDouble(),
-                if (c != null && c.isActive && gasUsedNow > 0) gasUsedNow.toDouble() / c.age else null)
-        }
-
-        // النجارة والتبن: ما وصل − ما فُرش (من ملاحظات اليوم)
-        listOf(StockKind.LITTER to NoteKind.LITTER, StockKind.STRAW to NoteKind.STRAW).forEach { (sk, nk) ->
-            val recentUse = recent.sumOf { r -> r.notes.filter { it.kind == nk }.sumOf { it.count } }
-            lines += StockLine(sk, sk.label, sk.unit,
-                dels.filter { it.kind == sk }.sumOf { it.quantity },
-                allDays.sumOf { r -> r.notes.filter { it.kind == nk }.sumOf { it.count } }.toDouble(),
-                if (recentUse > 0) recentUse.toDouble() / recent.size else null)
-        }
-
-        val medDels = dels.filter { it.kind == StockKind.MEDICINE }.groupBy { key(it.itemName) }
-        val allMeds = allDays.flatMap { it.meds }.groupBy { key(it.name) }
-        medDels.forEach { (k, ds) ->
-            val used = allMeds[k]?.sumOf { it.consumed } ?: 0.0
-            val recentUse = recent.sumOf { r -> r.meds.filter { key(it.name) == k }.sumOf { it.consumed } }
-            lines += StockLine(StockKind.MEDICINE, ds.first().itemName.trim(), ds.first().unit,
-                ds.sumOf { it.quantity }, used,
-                if (recentUse > 0) recentUse / recent.size else null)
-        }
-        return lines
+    private fun weightInfo(items: List<DayItem>, recs: List<DayWithMeds>): WeightInfo? {
+        val last = recs.filter { it.day.avgWeight > 0 }.maxByOrNull { it.day.dayNumber } ?: return null
+        val d = last.day.dayNumber
+        val alive = items.firstOrNull { it.dayNumber == d }?.birdsRemaining ?: return null
+        val feed = recs.filter { it.day.dayNumber <= d }.sumOf { it.day.feedConsumed }
+        val meat = alive * last.day.avgWeight / 1000.0
+        return WeightInfo(d, last.day.avgWeight, refWeight(d), if (meat > 0 && feed > 0) feed / meat else null)
     }
+
+    fun addExpense(title: String, amount: Double) = viewModelScope.launch {
+        val c = state.value.cycle ?: return@launch
+        dao.insertExpense(Expense(cycleId = c.id, epochDay = Dates.todayEpoch(), title = title, amount = amount))
+    }
+    fun deleteExpense(e: Expense) = viewModelScope.launch { dao.deleteExpense(e) }
+    fun setChickCost(c: Cycle, v: Double) = viewModelScope.launch { dao.updateCycle(c.copy(chickCost = v)) }
 
     fun startCycle(name: String, startEpochDay: Long, birds: Int) = viewModelScope.launch {
         val w = state.value.warehouse ?: return@launch
