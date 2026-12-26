@@ -49,6 +49,12 @@ jobs:
             gradle assembleDebug --no-daemon
             cp app/build/outputs/apk/debug/app-debug.apk "PoultryTracker-$VERSION_NAME.apk"
           fi
+          # شرط Google Play: صفحات ذاكرة 16 KB للمكتبات الأصلية (.so)
+          ZIPALIGN=$(ls $ANDROID_HOME/build-tools/*/zipalign | tail -1)
+          for f in PoultryTracker-*.apk; do
+            unzip -l "$f" | grep '\.so$' || echo "لا توجد مكتبات أصلية في $f"
+            $ZIPALIGN -c -P 16 -v 4 "$f" | tail -1
+          done
           # تأكد أن الملف موقّع بالمفتاح الثابت
           APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
           $APKSIGNER verify --print-certs PoultryTracker-*.apk | grep -i "SHA-256 digest: eb59471af237a1c651e58f0b82d12cede7d232dc21effee9e341a4f6a92dea99"
