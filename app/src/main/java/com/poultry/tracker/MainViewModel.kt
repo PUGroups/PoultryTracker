@@ -19,6 +19,7 @@ data class DayItem(
     val label get() = birdLabel(dayNumber)
     val isVaccineDay get() = dayNumber in VACCINE_DAYS
     /** نسبة النفوق في هذا اليوم (%) */
+    val highMortality: Boolean get() = Settings.isHighMortality(record?.day?.dead ?: 0, birdsStart)
     val mortality: Double? get() = record?.day?.dead?.takeIf { it > 0 && birdsStart > 0 }?.let { it * 100.0 / birdsStart }
 }
 

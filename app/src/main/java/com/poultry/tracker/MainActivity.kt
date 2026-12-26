@@ -419,6 +419,8 @@ private fun AmountDialog(title: String, icon: ImageVector, initial: Double, with
 private fun SettingsDialog(onDismiss: () -> Unit) {
     var vac by remember { mutableStateOf(Settings.vaccineDays.joinToString("، ")) }
     var mort by remember { mutableStateOf(fmt(Settings.mortalityAlert)) }
+    var byCount by remember { mutableStateOf(Settings.mortalityByCount) }
+    var mortN by remember { mutableStateOf("${Settings.mortalityCount}") }
     var low by remember { mutableStateOf(fmt(Settings.lowStockDays)) }
     var hour by remember { mutableStateOf("${Settings.reminderHour}") }
     var kwhP by remember { mutableStateOf(if (Settings.kwhPrice > 0) fmt(Settings.kwhPrice) else "") }
@@ -429,7 +431,13 @@ private fun SettingsDialog(onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field("أيام التلقيح (مثال: 7، 14، 21)", vac, { vac = it }, Icons.Rounded.Vaccines, Modifier.fillMaxWidth(), KeyboardType.Text)
-                Field("تنبيه النفوق المرتفع عند (%) في اليوم", mort, { mort = it }, Icons.Rounded.Warning, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Text("تنبيه النفوق المرتفع", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!byCount, { byCount = false }, { Text("نسبة مئوية") })
+                    FilterChip(byCount, { byCount = true }, { Text("عدد") })
+                }
+                if (byCount) Field("عندما يتجاوز الميت في اليوم (طائر)", mortN, { mortN = it }, Icons.Rounded.Warning, Modifier.fillMaxWidth())
+                else Field("عندما يتجاوز النفوق في اليوم (%)", mort, { mort = it }, Icons.Rounded.Warning, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                 Field("تنبيه المخزون عندما يكفي (أيام)", low, { low = it }, Icons.Rounded.Inventory2, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                 Field("ثمن الكيلوواط ساعي (دج)", kwhP, { kwhP = it }, Icons.Rounded.Bolt, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                 Field("ساعة التذكير بالتسجيل (0-23)", hour, { hour = it }, Icons.Rounded.Alarm, Modifier.fillMaxWidth())
@@ -446,6 +454,8 @@ private fun SettingsDialog(onDismiss: () -> Unit) {
                 vac.split(Regex("[،,\\s]+")).mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..90 }
                     .takeIf { it.isNotEmpty() }?.let { Settings.vaccineDays = it }
                 mort.toDoubleOrNull()?.takeIf { it > 0 }?.let { Settings.mortalityAlert = it }
+                mortN.toIntOrNull()?.takeIf { it > 0 }?.let { Settings.mortalityCount = it }
+                Settings.mortalityByCount = byCount
                 low.toDoubleOrNull()?.takeIf { it >= 0 }?.let { Settings.lowStockDays = it }
                 hour.toIntOrNull()?.takeIf { it in 0..23 }?.let { Settings.reminderHour = it }
                 Settings.kwhPrice = kwhP.toDoubleOrNull() ?: 0.0
@@ -686,7 +696,7 @@ private fun Header(s: UiState, u: FeedUnit, onDrinker: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Text("العمر: اليوم ${c.age} — $label", color = Color.White.copy(.9f))
             Text("$remaining $label حيّة", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-            s.items.firstOrNull()?.let { t -> t.mortality?.takeIf { it > Settings.mortalityAlert }?.let { m ->
+            s.items.firstOrNull()?.takeIf { it.highMortality }?.let { t -> t.mortality?.let { m ->
                 IconLine(Icons.Rounded.Warning, "نفوق مرتفع اليوم: ${t.record?.day?.dead} (${fmt(Math.round(m * 10) / 10.0)}%)", Color.White)
             } }
             s.warehouse?.takeIf { it.area > 0 }?.let { w ->
@@ -746,7 +756,7 @@ private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean,
     val r = d.record?.day
     ElevatedCard(onClick = onClick, shape = RoundedCornerShape(22.dp),
         modifier = when {
-            (d.mortality ?: 0.0) > Settings.mortalityAlert -> Modifier.border(2.dp, Red, RoundedCornerShape(22.dp))
+            d.highMortality -> Modifier.border(2.dp, Red, RoundedCornerShape(22.dp))
             isToday -> Modifier.border(2.dp, Amber, RoundedCornerShape(22.dp))
             else -> Modifier
         },
@@ -762,7 +772,7 @@ private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean,
                     Text((if (isToday) "اليوم · " else "") + "اليوم ${d.dayNumber} · ${d.label}", fontWeight = FontWeight.Bold)
                     Text(d.date, color = Color.Gray, fontSize = 12.sp)
                 }
-                if ((d.mortality ?: 0.0) > Settings.mortalityAlert) Icon(Icons.Rounded.Warning, "نفوق مرتفع", tint = Red)
+                if (d.highMortality) Icon(Icons.Rounded.Warning, "نفوق مرتفع", tint = Red)
                 if ((r?.avgWeight ?: 0) > 0) Icon(Icons.Rounded.Scale, "وزن", tint = Blue)
                 if (d.isVaccineDay) Icon(Icons.Rounded.Vaccines, "فكسين", tint = Purple)
                 if (d.dayNumber == drinkerDay + 1) Icon(Icons.Rounded.WaterDrop, "الشربات الأوتوماتيكية", tint = Blue)

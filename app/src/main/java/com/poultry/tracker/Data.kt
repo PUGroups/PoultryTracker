@@ -283,6 +283,17 @@ object Settings {
     var mortalityAlert: Double
         get() = prefs?.getFloat("mortality", 1f)?.toDouble() ?: 1.0
         set(v) { prefs?.edit()?.putFloat("mortality", v.toFloat())?.apply() }
+    /** طريقة التنبيه: true = عدد الميت، false = نسبة مئوية */
+    var mortalityByCount: Boolean
+        get() = prefs?.getBoolean("mortalityByCount", false) ?: false
+        set(v) { prefs?.edit()?.putBoolean("mortalityByCount", v)?.apply() }
+    /** عدد الميت في اليوم الذي يُعتبر مرتفعاً */
+    var mortalityCount: Int
+        get() = prefs?.getInt("mortalityCount", 50) ?: 50
+        set(v) { prefs?.edit()?.putInt("mortalityCount", v)?.apply() }
+    /** هل النفوق مرتفع حسب الطريقة المختارة */
+    fun isHighMortality(dead: Int, birdsStart: Int): Boolean = dead > 0 && if (mortalityByCount) dead > mortalityCount
+        else birdsStart > 0 && dead * 100.0 / birdsStart > mortalityAlert
     /** التنبيه عندما يكفي المخزون هذا العدد من الأيام أو أقل */
     var lowStockDays: Double
         get() = prefs?.getFloat("lowDays", 2f)?.toDouble() ?: 2.0

@@ -58,7 +58,7 @@ class DailyCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             if (todayRec != null) {
                 var birds = c.initialBirds
                 mine.filter { it.day.dayNumber < age }.forEach { birds -= it.day.dead + it.day.missing }
-                if (birds > 0 && todayRec.day.dead * 100.0 / birds > Settings.mortalityAlert)
+                if (Settings.isHighMortality(todayRec.day.dead, birds))
                     notifyOnce("mort_${w.id}", "نفوق مرتفع", "${w.name}: ${todayRec.day.dead} ميت اليوم (${"%.1f".format(todayRec.day.dead * 100.0 / birds)}%)")
             }
 
