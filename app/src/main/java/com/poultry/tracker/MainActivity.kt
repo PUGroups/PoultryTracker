@@ -60,6 +60,29 @@ private val AppColors = lightColorScheme(
     primaryContainer = Color(0xFFFFEDD5)
 )
 
+private val DarkColors = darkColorScheme(
+    primary = Color(0xFFFBBF24), onPrimary = Color(0xFF1C1917), secondary = Color(0xFF4ADE80),
+    background = Color(0xFF14110F), surface = Color(0xFF221D1A), surfaceVariant = Color(0xFF2E2723),
+    onBackground = Color(0xFFF5EFE6), onSurface = Color(0xFFF5EFE6),
+    primaryContainer = Color(0xFF4A2A08), onPrimaryContainer = Color(0xFFFFEDD5)
+)
+
+/** وضع العرض: النظام، الفاتح، الداكن — يُحفظ ويتبدل من الشريط العلوي */
+object AppTheme {
+    enum class Mode { SYSTEM, LIGHT, DARK }
+    var mode by mutableStateOf(Mode.SYSTEM)
+        private set
+    private var prefs: android.content.SharedPreferences? = null
+    fun init(ctx: android.content.Context) {
+        prefs = ctx.getSharedPreferences("theme", 0)
+        mode = Mode.entries.getOrElse(prefs!!.getInt("mode", 0)) { Mode.SYSTEM }
+    }
+    fun next() {
+        mode = Mode.entries[(mode.ordinal + 1) % Mode.entries.size]
+        prefs?.edit()?.putInt("mode", mode.ordinal)?.apply()
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -69,9 +92,21 @@ class MainActivity : ComponentActivity() {
         Reminders.schedule(this)
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
             != android.content.pm.PackageManager.PERMISSION_GRANTED) notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        enableEdgeToEdge()
+        AppTheme.init(this)
         setContent {
-            MaterialTheme(colorScheme = AppColors) {
+            val dark = when (AppTheme.mode) {
+                AppTheme.Mode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+                AppTheme.Mode.LIGHT -> false
+                AppTheme.Mode.DARK -> true
+            }
+            // لون أيقونات شريط الحالة حسب الوضع
+            androidx.compose.runtime.DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
+                    navigationBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark })
+                onDispose {}
+            }
+            MaterialTheme(colorScheme = if (dark) DarkColors else AppColors) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { HomeScreen() }
             }
         }
@@ -272,14 +307,14 @@ private fun WarehouseBar(s: UiState, onSelect: (Warehouse) -> Unit, onAdd: () ->
             Surface(
                 onClick = { if (sel && Role.isOwner) onEdit(w) else onSelect(w) },
                 shape = RoundedCornerShape(16.dp),
-                color = if (sel) Brown else Color.White,
+                color = if (sel) Brown else MaterialTheme.colorScheme.surface,
                 shadowElevation = if (sel) 4.dp else 1.dp
             ) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Warehouse, null, tint = if (sel) Color.White else Brown, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
                     Column {
-                        Text(w.name, fontWeight = FontWeight.Bold, color = if (sel) Color.White else Color.Black)
+                        Text(w.name, fontWeight = FontWeight.Bold, color = if (sel) Color.White else MaterialTheme.colorScheme.onSurface)
                         Text(if (age != null) "اليوم $age" else "فارغ", fontSize = 11.sp,
                             color = if (sel) Color.White.copy(.85f) else Color.Gray)
                     }
@@ -332,6 +367,15 @@ private fun RoleBar(onClick: () -> Unit, onSettings: () -> Unit) {
             Icon(if (owner) Icons.Rounded.LockOpen else Icons.Rounded.Lock, null, tint = Color.Gray, modifier = Modifier.size(18.dp))
             Text(if (owner) " قفل" else " فتح", color = Color.Gray, fontSize = 13.sp)
             if (owner) IconButton(onSettings, Modifier.size(36.dp)) { Icon(Icons.Rounded.Settings, "الإعدادات", tint = Brown) }
+            IconButton({ AppTheme.next() }, Modifier.size(36.dp)) {
+                Icon(when (AppTheme.mode) {
+                    AppTheme.Mode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                    AppTheme.Mode.LIGHT -> Icons.Rounded.LightMode
+                    AppTheme.Mode.DARK -> Icons.Rounded.DarkMode
+                }, when (AppTheme.mode) {
+                    AppTheme.Mode.SYSTEM -> "وضع النظام"; AppTheme.Mode.LIGHT -> "الوضع الفاتح"; AppTheme.Mode.DARK -> "الوضع الداكن"
+                }, tint = if (owner) Brown else Green)
+            }
         }
     }
 }
@@ -341,7 +385,7 @@ private fun RoleBar(onClick: () -> Unit, onSettings: () -> Unit) {
 private fun ResultCard(s: UiState, onChick: () -> Unit, onAddExpense: () -> Unit, onDeleteExpense: (Expense) -> Unit, onPrices: () -> Unit) {
     val r = s.result ?: return
     val c = s.cycle ?: return
-    ElevatedCard(shape = RoundedCornerShape(22.dp), colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
+    ElevatedCard(shape = RoundedCornerShape(22.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Analytics, null, tint = Blue)
@@ -469,7 +513,7 @@ private fun SettingsDialog(onDismiss: () -> Unit) {
 /** بطاقة لما يحتاج صاحب العمل */
 @Composable
 private fun OwnerOnlyCard(text: String, onUnlock: () -> Unit) =
-    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(22.dp)).padding(20.dp),
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(22.dp)).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(Icons.Rounded.Lock, null, tint = Brown, modifier = Modifier.size(40.dp))
         Text(text, fontWeight = FontWeight.SemiBold)
@@ -663,7 +707,7 @@ private fun StartCycleCard(onStart: (String, Int, Int) -> Unit, onCancel: (() ->
         Image(androidx.compose.ui.res.painterResource(R.drawable.ic_logo), null, Modifier.size(56.dp))
         Text("بداية تربية جديدة", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text("سجّل مرة واحدة فقط، وبعدها الأيام تتحرك تلقائياً حتى البيع", color = Color.White.copy(.9f))
-        Surface(shape = RoundedCornerShape(20.dp), color = Color.White) {
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field("اسم الدورة", name, { name = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
                 Field("عدد الكتاكيت", birds, { birds = it }, Icons.Rounded.Pets, Modifier.fillMaxWidth())
@@ -760,7 +804,7 @@ private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean,
             isToday -> Modifier.border(2.dp, Amber, RoundedCornerShape(22.dp))
             else -> Modifier
         },
-        colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
@@ -1109,7 +1153,7 @@ private fun BagButtons(u: FeedUnit, value: String, onChange: (String) -> Unit) {
 /** بطاقة المخزون: العلف، الغاز، والأدوية — مع تقدير النفاد */
 @Composable
 private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, onHistory: () -> Unit, onShortage: () -> Unit, onPrices: () -> Unit = {}) {
-    ElevatedCard(shape = RoundedCornerShape(22.dp), colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
+    ElevatedCard(shape = RoundedCornerShape(22.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Inventory, null, tint = Brown)
@@ -1148,7 +1192,7 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
                             ?: if (line.received == 0.0) "لم يُسجَّل أي توصيل" else "لا يوجد معدّل استهلاك بعد",
                             fontSize = 12.sp, color = if (line.isLow && line.received > 0) Red else Color.Gray)
                     }
-                    Text(qty, fontWeight = FontWeight.Bold, color = if (line.isLow && line.received > 0) Red else Color.Black)
+                    Text(qty, fontWeight = FontWeight.Bold, color = if (line.isLow && line.received > 0) Red else MaterialTheme.colorScheme.onSurface)
                 }
             }
             Text("تسجيل توصيل", fontSize = 13.sp, color = Color.Gray)
