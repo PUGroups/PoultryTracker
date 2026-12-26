@@ -62,7 +62,7 @@ object DataTransfer {
                     .put("dayNumber", r.dayNumber).put("feedConsumed", r.feedConsumed)
                     .put("gasCylinders", r.gasCylinders).put("dead", r.dead).put("missing", r.missing)
                     .put("expense", r.expense).put("expenseNote", r.expenseNote).put("avgWeight", r.avgWeight)
-                    .put("lightHours", r.lightHours).put("coolerHours", r.coolerHours).put("occupiedLength", r.occupiedLength)
+                    .put("lightHours", r.lightHours).put("coolerHours", r.coolerHours).put("occupiedLength", r.occupiedLength).put("curtainGap", r.curtainGap)
                     .put("meds", JSONArray().apply {
                         d.meds.forEach { m ->
                             put(JSONObject().put("name", m.name).put("dose", m.dose).put("type", m.type.name)
@@ -233,7 +233,7 @@ object DataTransfer {
                 expense = dj.optDouble("expense", 0.0), expenseNote = dj.optString("expenseNote"),
                 avgWeight = dj.optInt("avgWeight"),
                 lightHours = dj.optDouble("lightHours", 0.0), coolerHours = dj.optDouble("coolerHours", 0.0),
-                occupiedLength = dj.optDouble("occupiedLength", 0.0)))
+                occupiedLength = dj.optDouble("occupiedLength", 0.0), curtainGap = dj.optDouble("curtainGap", 0.0)))
             dj.optJSONArray("meds")?.let { a ->
                 for (k in 0 until a.length()) {
                     val m = a.getJSONObject(k)

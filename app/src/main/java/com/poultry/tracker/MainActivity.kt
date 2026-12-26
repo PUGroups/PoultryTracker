@@ -270,8 +270,8 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     }
     if (pinOpen) PinDialog { pinOpen = false }
     if (settingsOpen) SettingsDialog { settingsOpen = false }
-    if (expansionOpen && cycle != null && s.warehouse != null) ExpansionDialog(s.warehouse!!, s.occupied, s.remaining,
-        onDismiss = { expansionOpen = false }) { vm.recordExpansion(cycle, it); expansionOpen = false }
+    if (expansionOpen && cycle != null && s.warehouse != null) ExpansionDialog(s.warehouse!!, s.occupied, s.currentGap, s.remaining,
+        onDismiss = { expansionOpen = false }) { l, g -> vm.recordExpansion(cycle, l, g); expansionOpen = false }
     if (drinkerOpen && cycle != null) DrinkerDialog(cycle, onDismiss = { drinkerOpen = false }) { vm.setDrinkerDay(cycle, it); drinkerOpen = false }
     if (chickDialog && cycle != null) AmountDialog(tr("ثمن الكتاكيت الإجمالي (دج)", "Total chicks cost (DA)"), Icons.Rounded.EggAlt, cycle.chickCost,
         onDismiss = { chickDialog = false }) { _, v -> vm.setChickCost(cycle, v); chickDialog = false }
@@ -691,7 +691,7 @@ private fun WarehouseDialog(w: Warehouse, canDelete: Boolean, onDismiss: () -> U
 
 /** مجسّم المستودع من الأعلى: المساحة المشغولة، الحجاب الأول، الحجاب الثاني، والجزء الفارغ */
 @Composable
-private fun WarehouseSketch(w: Warehouse, occupied: Double?, modifier: Modifier = Modifier) {
+private fun WarehouseSketch(w: Warehouse, occupied: Double?, gap: Double = w.gap, modifier: Modifier = Modifier) {
     val surface = MaterialTheme.colorScheme.surfaceVariant
     val onSurface = MaterialTheme.colorScheme.onSurface
     val curtain1 = Color(0xFFB91C1C); val curtain2 = Color(0xFF92400E)
@@ -725,9 +725,9 @@ private fun WarehouseSketch(w: Warehouse, occupied: Double?, modifier: Modifier 
             val x1 = left + wpx - occPx
             if (occ < w.length) drawLine(curtain1, androidx.compose.ui.geometry.Offset(x1, top - 4), androidx.compose.ui.geometry.Offset(x1, top + hpx + 4), strokeWidth = 4.dp.toPx())
             // الحجاب الثاني (خلف الأول لحفظ الحرارة)
-            val gapPx = (wpx * w.gap / w.length).toFloat()
+            val gapPx = (wpx * gap / w.length).toFloat()
             val x2 = x1 - gapPx
-            if (occ + w.gap < w.length) drawLine(curtain2, androidx.compose.ui.geometry.Offset(x2, top - 4), androidx.compose.ui.geometry.Offset(x2, top + hpx + 4),
+            if (occ + gap < w.length) drawLine(curtain2, androidx.compose.ui.geometry.Offset(x2, top - 4), androidx.compose.ui.geometry.Offset(x2, top + hpx + 4),
                 strokeWidth = 3.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 6f)))
         }
     }
@@ -747,11 +747,11 @@ private fun BroodingCard(s: UiState, onRecord: () -> Unit) {
                     Icon(Icons.Rounded.OpenInFull, null, modifier = Modifier.size(16.dp)); Text(tr(" توسعة", " Expand"))
                 }
             }
-            WarehouseSketch(w, occ)
+            WarehouseSketch(w, occ, s.currentGap)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(Amber, CircleShape)); Text(tr("مشغول", "Occupied"), fontSize = 11.sp)
                 Box(Modifier.size(width = 14.dp, height = 3.dp).background(Color(0xFFB91C1C))); Text(tr("الحجاب 1", "Curtain 1"), fontSize = 11.sp)
-                Box(Modifier.size(width = 14.dp, height = 3.dp).background(Color(0xFF92400E))); Text(tr("الحجاب 2 (+${fmt(w.gap)} م)", "Curtain 2 (+${fmt(w.gap)} m)"), fontSize = 11.sp)
+                Box(Modifier.size(width = 14.dp, height = 3.dp).background(Color(0xFF92400E))); Text(tr("الحجاب 2 (+${fmt(s.currentGap)} م)", "Curtain 2 (+${fmt(s.currentGap)} m)"), fontSize = 11.sp)
             }
             if (occ != null) {
                 val area = occ * w.width
@@ -765,8 +765,10 @@ private fun BroodingCard(s: UiState, onRecord: () -> Unit) {
 
 /** تسجيل توسعة: الطول المشغول بعد التوسعة */
 @Composable
-private fun ExpansionDialog(w: Warehouse, current: Double?, birds: Int, onDismiss: () -> Unit, onSave: (Double) -> Unit) {
+private fun ExpansionDialog(w: Warehouse, current: Double?, currentGap: Double, birds: Int, onDismiss: () -> Unit, onSave: (Double, Double) -> Unit) {
     var len by remember { mutableStateOf(current?.let { fmt(it) } ?: "") }
+    var gapTxt by remember { mutableStateOf(fmt(currentGap)) }
+    val g = gapTxt.toDoubleOrNull()?.coerceIn(0.5, 5.0) ?: currentGap
     val l = len.toDoubleOrNull()?.coerceIn(0.0, w.length) ?: 0.0
     AlertDialog(onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.OpenInFull, null, tint = Brown) },
@@ -781,15 +783,22 @@ private fun ExpansionDialog(w: Warehouse, current: Double?, birds: Int, onDismis
                     }
                 }
                 Field(tr("الطول المشغول (م)", "Occupied length (m)"), len, { len = it }, Icons.Rounded.Straighten, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Text(tr("المسافة بين الحجاب 1 والحجاب 2", "Gap between curtain 1 and curtain 2"), fontWeight = FontWeight.SemiBold)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(1.0, 1.5, 2.0, 2.5, 3.0).forEach { v ->
+                        FilterChip(g == v, { gapTxt = fmt(v) }, { Text(tr("${fmt(v)} م", "${fmt(v)} m")) })
+                    }
+                }
+                Field(tr("المسافة بين الحجابين (م)", "Curtain gap (m)"), gapTxt, { gapTxt = it }, Icons.Rounded.SwapHoriz, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                 if (l > 0) {
-                    WarehouseSketch(w, l)
+                    WarehouseSketch(w, l, g)
                     val area = l * w.width
                     if (area > 0) Text(tr("${fmt(Math.round(area).toDouble())} م² · ${fmt(Math.round(birds / area * 10) / 10.0)} طائر/م²", "${fmt(Math.round(area).toDouble())} m² · ${fmt(Math.round(birds / area * 10) / 10.0)} birds/m²"), fontWeight = FontWeight.SemiBold)
-                    if (l < w.length) Text(tr("الحجاب الأول عند ${fmt(l)} م، والثاني عند ${fmt(minOf(l + w.gap, w.length))} م", "First curtain at ${fmt(l)} m, second at ${fmt(minOf(l + w.gap, w.length))} m"), fontSize = 12.sp, color = Color.Gray)
+                    if (l < w.length) Text(tr("الحجاب الأول عند ${fmt(l)} م، والثاني عند ${fmt(minOf(l + g, w.length))} م", "First curtain at ${fmt(l)} m, second at ${fmt(minOf(l + g, w.length))} m"), fontSize = 12.sp, color = Color.Gray)
                 }
             }
         },
-        confirmButton = { Button({ if (l > 0) onSave(l) }) { Text(tr("حفظ التوسعة", "Save expansion")) } },
+        confirmButton = { Button({ if (l > 0) onSave(l, g) }) { Text(tr("حفظ التوسعة", "Save expansion")) } },
         dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } })
 }
 

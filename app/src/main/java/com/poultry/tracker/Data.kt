@@ -236,7 +236,8 @@ data class DayRecord(
     @ColumnInfo(defaultValue = "0") val avgWeight: Int = 0,  // متوسط وزن العيّنة (غ)، 0 = لم يُوزن
     @ColumnInfo(defaultValue = "0") val lightHours: Double = 0.0,   // ساعات الإضاءة
     @ColumnInfo(defaultValue = "0") val coolerHours: Double = 0.0,  // ساعات تشغيل المبردات والمراوح
-    @ColumnInfo(defaultValue = "0") val occupiedLength: Double = 0.0 // توسعة: الطول المشغول بعد التوسعة (م)، 0 = لا توسعة
+    @ColumnInfo(defaultValue = "0") val occupiedLength: Double = 0.0, // توسعة: الطول المشغول بعد التوسعة (م)، 0 = لا توسعة
+    @ColumnInfo(defaultValue = "0") val curtainGap: Double = 0.0      // المسافة بين الحجابين في هذه التوسعة (م)
 ) {
     val feedRemaining get() = feedTotal - feedConsumed
 }
@@ -466,6 +467,13 @@ val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
     }
 }
 
+/** المسافة بين الحجابين لكل توسعة */
+val MIGRATION_12_13 = object : androidx.room.migration.Migration(12, 13) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE days ADD COLUMN curtainGap REAL NOT NULL DEFAULT 0")
+    }
+}
+
 /** التوسعة والحجابين */
 val MIGRATION_11_12 = object : androidx.room.migration.Migration(11, 12) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -518,7 +526,7 @@ val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
     }
 }
 
-@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 12)
+@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 13)
 @TypeConverters(Converters::class)
 abstract class PoultryDb : RoomDatabase() {
     abstract fun dao(): PoultryDao
@@ -526,7 +534,7 @@ abstract class PoultryDb : RoomDatabase() {
         @Volatile private var inst: PoultryDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c, PoultryDb::class.java, "poultry.db")
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                 .fallbackToDestructiveMigrationFrom(1, 2, 3).build().also { inst = it }
         }
     }
