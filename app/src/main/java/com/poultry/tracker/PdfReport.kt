@@ -142,7 +142,10 @@ td.txt { text-align:right; }
 
         // ---- الغلاف ----
         sb.append("""<div class="hero">$LOGO<div><h1>${esc(w.name)}</h1>
-            <div class="sub">تقرير سيرورة العمل · ${Dates.format(Dates.todayEpoch())} · ${if (w.cityGas) "غاز المدينة" else "اسطوانات غاز"}</div></div>
+            <div class="sub">تقرير سيرورة العمل · ${Dates.format(Dates.todayEpoch())} · ${if (w.cityGas) "غاز المدينة" else "اسطوانات غاز"}</div>
+            ${if (w.area > 0) "<div class=\"sub\">${w.typeLabel} · ${n(w.length)}×${n(w.width)}×${n(w.height)} م · ${n(Math.round(w.area).toDouble())} م²" +
+                (if (w.coolers > 0) " · ${w.coolers} مبرد" else "") + (if (w.fans > 0) " · ${w.fans} مروحة" else "") +
+                (if (w.leds > 0) " · ${w.leds} لمبة LED" else "") + "</div>" else ""}</div>
             <div class="pill">${cycles.size} دورة</div></div>""")
 
         // ---- المخزون الحالي ----
@@ -216,11 +219,13 @@ td.txt { text-align:right; }
 
             // نتيجة الدورة (صاحب العمل)
             if (Role.isOwner) {
-                val res = cycleResult(c, recs, dao.expensesOnce(c.id), w.cityGas)
+                val res = cycleResult(c, recs, dao.expensesOnce(c.id), w)
                 sb.append("""<div class="chart"><div class="ch-title">${icon(I_MONEY, BLUE, 18)}<span>${if (c.isActive) "التكاليف حتى الآن" else "نتيجة الدورة"}</span></div><table>""")
                 fun r(l: String, v: Double) = sb.append("<tr><td class=\"txt\">$l</td><td>${n(Math.round(v).toDouble())} دج</td></tr>")
                 r("الكتاكيت", res.chicks); r("العلف", res.feed); if (!w.cityGas) r("الغاز", res.gas); r("الأدوية", res.meds)
-                r("النجارة والتبن", res.litter); r("مصروف العامل", res.worker)
+                r("النجارة والتبن", res.litter)
+                if (res.kwh > 0) r("الكهرباء (${n(Math.round(res.kwh).toDouble())} ك.و.س)", res.electricity)
+                r("مصروف العامل", res.worker)
                 dao.expensesOnce(c.id).forEach { r(esc(it.title), it.amount) }
                 sb.append("<tr><td class=\"txt\"><b>مجموع التكاليف</b></td><td><b>${n(Math.round(res.costs).toDouble())} دج</b></td></tr>")
                 if (!c.isActive) {

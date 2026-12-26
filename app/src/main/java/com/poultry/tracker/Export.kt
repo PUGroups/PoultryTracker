@@ -22,6 +22,8 @@ object Exporter {
 
         row("المستودع", w.name)
         row("تاريخ التصدير", Dates.format(Dates.todayEpoch()))
+        row("النوع", w.typeLabel, "الطول×العرض×الارتفاع (م)", "${num(w.length)}×${num(w.width)}×${num(w.height)}", "المساحة (م²)", num(w.area))
+        row("مبردات", w.coolers, "مراوح", w.fans, "لمبات LED", w.leds)
         row()
 
         for (c in cycles) {
@@ -73,9 +75,10 @@ object Exporter {
                 row("آخر وزن للعيّنة (غ)", wr.day.avgWeight, "اليوم", wr.day.dayNumber, "المعيار التقريبي (غ)", refWeight(wr.day.dayNumber))
             }
             if (Role.isOwner) {
-                val res = cycleResult(c, days.values, dao.expensesOnce(c.id), w.cityGas)
+                val res = cycleResult(c, days.values, dao.expensesOnce(c.id), w)
                 row("ثمن الكتاكيت", res.chicks, "العلف", res.feed, "الغاز", res.gas, "الأدوية", res.meds)
                 row("النجارة والتبن", res.litter, "مصروف العامل", res.worker, "مصاريف أخرى", res.other)
+                row("الكهرباء (ك.و.س)", num(res.kwh), "ثمن الكهرباء", res.electricity)
                 row("مجموع التكاليف", res.costs, "الربح الصافي", if (c.isActive) "" else res.profit)
             }
             row("إجمالي الميت", dead, "نسبة النفوق %",

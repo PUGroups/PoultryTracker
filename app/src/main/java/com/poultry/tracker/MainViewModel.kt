@@ -30,13 +30,16 @@ data class WeightInfo(val day: Int, val grams: Int, val ref: Int, val fcr: Doubl
 /** حساب نتيجة الدورة: المداخيل − كل المصاريف (حسب قائمة الأسعار) */
 data class CycleResult(
     val income: Double, val chicks: Double, val feed: Double, val gas: Double, val meds: Double,
-    val litter: Double, val worker: Double, val other: Double, val missingPrices: List<String>
+    val litter: Double, val worker: Double, val other: Double, val missingPrices: List<String>,
+    val kwh: Double = 0.0, val electricity: Double = 0.0
 ) {
-    val costs get() = chicks + feed + gas + meds + litter + worker + other
+    val costs get() = chicks + feed + gas + meds + litter + worker + other + electricity
     val profit get() = income - costs
 }
 
-fun cycleResult(c: Cycle, recs: Collection<DayWithMeds>, expenses: List<Expense>, cityGas: Boolean): CycleResult {
+fun cycleResult(c: Cycle, recs: Collection<DayWithMeds>, expenses: List<Expense>, w: Warehouse): CycleResult {
+    val cityGas = w.cityGas
+    val kwh = recs.sumOf { w.kwh(it.day.lightHours, it.day.coolerHours) }
     val feedKg = recs.sumOf { it.day.feedConsumed }
     val gas = recs.sumOf { it.day.gasCylinders }.toDouble()
     val notes = recs.flatMap { it.notes }
@@ -58,7 +61,8 @@ fun cycleResult(c: Cycle, recs: Collection<DayWithMeds>, expenses: List<Expense>
         litter = cost(StockKind.LITTER, "", litter) + cost(StockKind.STRAW, "", straw),
         worker = recs.sumOf { it.day.expense },
         other = expenses.sumOf { it.amount },
-        missingPrices = missing.distinct())
+        missingPrices = (missing + if (kwh > 0 && Settings.kwhPrice <= 0) listOf("الكهرباء") else emptyList()).distinct(),
+        kwh = kwh, electricity = kwh * Settings.kwhPrice)
 }
 
 /** سطر مخزون: ما وصل − ما استُهلك، مع تقدير الأيام المتبقية */
@@ -184,7 +188,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val recs = allDays.filter { it.day.cycleId == c.id }
                 build(base, c, recs, mine).let { st ->
                     st.copy(stock = stock, deliveries = dels, expenses = ex,
-                        result = cycleResult(c, recs, ex, w.cityGas), weight = weightInfo(st.items, recs))
+                        result = cycleResult(c, recs, ex, w), weight = weightInfo(st.items, recs))
                 }
             }
         }
@@ -252,12 +256,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         dao.updateDelivery(d.copy(quantity = realQty, price = price, confirmed = true))
     }
 
-    fun addWarehouse(name: String, cityGas: Boolean) = viewModelScope.launch {
-        selectedId.value = dao.insertWarehouse(Warehouse(name = name, cityGas = cityGas))
+    fun saveWarehouse(w: Warehouse) = viewModelScope.launch {
+        if (w.id == 0L) selectedId.value = dao.insertWarehouse(w) else dao.updateWarehouse(w)
     }
-    fun updateWarehouse(w: Warehouse, name: String, cityGas: Boolean) = viewModelScope.launch {
-        dao.updateWarehouse(w.copy(name = name, cityGas = cityGas))
-    }
+    fun setDrinkerDay(c: Cycle, day: Int) = viewModelScope.launch { dao.updateCycle(c.copy(drinkerSwitchDay = day)) }
     fun deleteWarehouse(w: Warehouse) = viewModelScope.launch {
         dao.deleteWarehouse(w); if (selectedId.value == w.id) selectedId.value = null
     }

@@ -62,6 +62,7 @@ object DataTransfer {
                     .put("dayNumber", r.dayNumber).put("feedConsumed", r.feedConsumed)
                     .put("gasCylinders", r.gasCylinders).put("dead", r.dead).put("missing", r.missing)
                     .put("expense", r.expense).put("expenseNote", r.expenseNote).put("avgWeight", r.avgWeight)
+                    .put("lightHours", r.lightHours).put("coolerHours", r.coolerHours)
                     .put("meds", JSONArray().apply {
                         d.meds.forEach { m ->
                             put(JSONObject().put("name", m.name).put("dose", m.dose).put("type", m.type.name)
@@ -78,7 +79,7 @@ object DataTransfer {
                     }))
             }
             val cj = JSONObject().put("name", c.name).put("startEpochDay", c.startEpochDay)
-                .put("initialBirds", c.initialBirds).put("days", days)
+                .put("initialBirds", c.initialBirds).put("drinkerSwitchDay", c.drinkerSwitchDay).put("days", days)
             if (full) {
                 cj.put("chickCost", c.chickCost)
                 cj.put("expenses", JSONArray().apply {
@@ -98,6 +99,9 @@ object DataTransfer {
         }
 
         return JSONObject().put("uid", w.uid).put("name", w.name).put("cityGas", w.cityGas)
+            .put("specs", JSONObject().put("buildType", w.buildType).put("length", w.length).put("width", w.width)
+                .put("height", w.height).put("coolers", w.coolers).put("coolerWatts", w.coolerWatts)
+                .put("fans", w.fans).put("fanWatts", w.fanWatts).put("leds", w.leds).put("ledWatts", w.ledWatts))
             .put("cycles", cycles).put("deliveries", dels)
     }
 
@@ -207,6 +211,11 @@ object DataTransfer {
         return f.absolutePath
     }
 
+    private fun Warehouse.withSpecs(j: JSONObject?): Warehouse = if (j == null) this else copy(
+        buildType = j.optInt("buildType"), length = j.optDouble("length", 0.0), width = j.optDouble("width", 0.0),
+        height = j.optDouble("height", 0.0), coolers = j.optInt("coolers"), coolerWatts = j.optDouble("coolerWatts", 0.0),
+        fans = j.optInt("fans"), fanWatts = j.optDouble("fanWatts", 0.0), leds = j.optInt("leds"), ledWatts = j.optDouble("ledWatts", 0.0))
+
     private fun JSONObject.str(k: String) = optString(k).takeIf { it.isNotEmpty() && it != "null" }
 
     /** إدخال أيام دورة (الأيام الموجودة تُستبدل) */
@@ -220,7 +229,8 @@ object DataTransfer {
                 feedConsumed = dj.optDouble("feedConsumed", 0.0), gasCylinders = dj.optInt("gasCylinders"),
                 dead = dj.optInt("dead"), missing = dj.optInt("missing"),
                 expense = dj.optDouble("expense", 0.0), expenseNote = dj.optString("expenseNote"),
-                avgWeight = dj.optInt("avgWeight")))
+                avgWeight = dj.optInt("avgWeight"),
+                lightHours = dj.optDouble("lightHours", 0.0), coolerHours = dj.optDouble("coolerHours", 0.0)))
             dj.optJSONArray("meds")?.let { a ->
                 for (k in 0 until a.length()) {
                     val m = a.getJSONObject(k)
@@ -268,7 +278,7 @@ object DataTransfer {
                     if (wUid != null && found.uid != wUid) found.copy(uid = wUid).also { dao.updateWarehouse(it) } else found
                 }
                 ?: Warehouse(name = wName, cityGas = wj.optBoolean("cityGas"), uid = wUid ?: java.util.UUID.randomUUID().toString())
-                    .let { it.copy(id = dao.insertWarehouse(it)) }
+                    .withSpecs(wj.optJSONObject("specs")).let { it.copy(id = dao.insertWarehouse(it)) }
 
             // كشف حذف البيانات وإعادة التثبيت، أو ملف قديم
             val trackKey = w.uid ?: wName
@@ -286,7 +296,13 @@ object DataTransfer {
                 val cycleId = dao.cycleByStart(w.id, start)?.id ?: run {
                     nCycles++
                     dao.insertCycle(Cycle(warehouseId = w.id, name = cj.getString("name"),
-                        startEpochDay = start, initialBirds = cj.getInt("initialBirds")))
+                        startEpochDay = start, initialBirds = cj.getInt("initialBirds"),
+                        drinkerSwitchDay = cj.optInt("drinkerSwitchDay", 7)))
+                }
+                // يوم الشربات يحدده العامل أيضاً: نأخذ قيمته
+                dao.cyclesOf(w.id).firstOrNull { it.id == cycleId }?.let { ex ->
+                    val dsd = cj.optInt("drinkerSwitchDay", ex.drinkerSwitchDay)
+                    if (dsd != ex.drinkerSwitchDay) dao.updateCycle(ex.copy(drinkerSwitchDay = dsd))
                 }
                 nDays += writeDays(ctx, dao, pkg, cycleId, cj.getJSONArray("days"))
             }
@@ -329,7 +345,7 @@ object DataTransfer {
         for (i in 0 until ws.length()) {
             val wj = ws.getJSONObject(i)
             val wid = dao.insertWarehouse(Warehouse(name = wj.getString("name"), cityGas = wj.optBoolean("cityGas"),
-                uid = wj.str("uid") ?: java.util.UUID.randomUUID().toString()))
+                uid = wj.str("uid") ?: java.util.UUID.randomUUID().toString()).withSpecs(wj.optJSONObject("specs")))
             val cycles = wj.getJSONArray("cycles")
             for (c in 0 until cycles.length()) {
                 val cj = cycles.getJSONObject(c)
@@ -337,7 +353,7 @@ object DataTransfer {
                     startEpochDay = cj.getLong("startEpochDay"), initialBirds = cj.getInt("initialBirds"),
                     soldEpochDay = if (cj.has("soldEpochDay")) cj.getLong("soldEpochDay") else null,
                     soldCount = cj.optInt("soldCount"), soldAmount = cj.optDouble("soldAmount", 0.0),
-                    chickCost = cj.optDouble("chickCost", 0.0)))
+                    chickCost = cj.optDouble("chickCost", 0.0), drinkerSwitchDay = cj.optInt("drinkerSwitchDay", 7)))
                 cj.optJSONArray("expenses")?.let { a ->
                     for (k in 0 until a.length()) {
                         val e = a.getJSONObject(k)

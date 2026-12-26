@@ -109,8 +109,28 @@ data class Warehouse(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     @ColumnInfo(defaultValue = "0") val cityGas: Boolean = false,  // غاز المدينة: لا حاجة لاسطوانات
-    val uid: String? = java.util.UUID.randomUUID().toString()       // معرّف ثابت للمطابقة عند الاستيراد
-)
+    val uid: String? = java.util.UUID.randomUUID().toString(),      // معرّف ثابت للمطابقة عند الاستيراد
+    @ColumnInfo(defaultValue = "0") val buildType: Int = 0,         // 0 = مستودع مبني، 1 = بيت بلاستيكي مقوس
+    @ColumnInfo(defaultValue = "0") val length: Double = 0.0,       // الطول (م)
+    @ColumnInfo(defaultValue = "0") val width: Double = 0.0,        // العرض (م)
+    @ColumnInfo(defaultValue = "0") val height: Double = 0.0,       // الارتفاع (م)
+    @ColumnInfo(defaultValue = "0") val coolers: Int = 0,           // عدد المبردات
+    @ColumnInfo(defaultValue = "0") val coolerWatts: Double = 0.0,  // قدرة المبرد الواحد (واط)
+    @ColumnInfo(defaultValue = "0") val fans: Int = 0,              // عدد المراوح (تعمل مع المبردات)
+    @ColumnInfo(defaultValue = "0") val fanWatts: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val leds: Int = 0,              // عدد لمبات LED
+    @ColumnInfo(defaultValue = "0") val ledWatts: Double = 0.0
+) {
+    val isArched get() = buildType == 1
+    val typeLabel get() = if (isArched) "بيت بلاستيكي مقوس" else "مستودع مبني"
+    val area get() = length * width
+    /** الحجم: مقطع البيت المقوس نصف قطع ناقص (العرض والارتفاع)، والمبني متوازي مستطيلات */
+    val volume get() = if (isArched) Math.PI * (width / 2) * height / 2 * length else length * width * height
+    val hasElectric get() = leds > 0 || coolers > 0 || fans > 0
+    /** الاستهلاك اليومي التقديري (كيلوواط ساعي) */
+    fun kwh(lightHours: Double, coolerHours: Double) =
+        (leds * ledWatts * lightHours + (coolers * coolerWatts + fans * fanWatts) * coolerHours) / 1000.0
+}
 
 /** أنواع المخزون التي تصل على دفعات */
 enum class StockKind(val label: String, val short: String, val unit: String) {
@@ -153,8 +173,11 @@ data class Cycle(
     val soldEpochDay: Long? = null,   // تاريخ البيع (null = الدورة جارية)
     val soldCount: Int = 0,
     val soldAmount: Double = 0.0,
-    @ColumnInfo(defaultValue = "0") val chickCost: Double = 0.0   // ثمن الكتاكيت الإجمالي
+    @ColumnInfo(defaultValue = "0") val chickCost: Double = 0.0,  // ثمن الكتاكيت الإجمالي
+    @ColumnInfo(defaultValue = "7") val drinkerSwitchDay: Int = 7  // آخر يوم للشربات المحمولة، بعده الأوتوماتيكية
 ) {
+    /** عدد الشربات المحمولة المقترح: شربة لكل 80 كتكوت تقريباً */
+    val manualDrinkers get() = (initialBirds + 79) / 80
     val isActive get() = soldEpochDay == null
     /** الفرق بين المتبقي حسب السجل والمُباع فعلاً (يُحسب عند البيع) */
     fun saleGap(remaining: Int) = if (isActive) 0 else remaining - soldCount
@@ -181,7 +204,9 @@ data class DayRecord(
     @ColumnInfo(defaultValue = "0") val missing: Int = 0,   // مفقود: اختفى أو أكلته حيوانات
     val expense: Double = 0.0,        // مصروف العامل
     val expenseNote: String = "",
-    @ColumnInfo(defaultValue = "0") val avgWeight: Int = 0   // متوسط وزن العيّنة (غ)، 0 = لم يُوزن
+    @ColumnInfo(defaultValue = "0") val avgWeight: Int = 0,  // متوسط وزن العيّنة (غ)، 0 = لم يُوزن
+    @ColumnInfo(defaultValue = "0") val lightHours: Double = 0.0,   // ساعات الإضاءة
+    @ColumnInfo(defaultValue = "0") val coolerHours: Double = 0.0   // ساعات تشغيل المبردات والمراوح
 ) {
     val feedRemaining get() = feedTotal - feedConsumed
 }
@@ -266,6 +291,10 @@ object Settings {
     var reminderHour: Int
         get() = prefs?.getInt("reminderHour", 19) ?: 19
         set(v) { prefs?.edit()?.putInt("reminderHour", v)?.apply() }
+    /** ثمن الكيلوواط ساعي (دج) */
+    var kwhPrice: Double
+        get() = prefs?.getFloat("kwhPrice", 0f)?.toDouble() ?: 0.0
+        set(v) { prefs?.edit()?.putFloat("kwhPrice", v.toFloat())?.apply() }
     var notifications: Boolean
         get() = prefs?.getBoolean("notifications", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("notifications", v)?.apply() }
@@ -391,6 +420,19 @@ val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
     }
 }
 
+/** نوع المستودع وأبعاده وتجهيزاته، ساعات الإضاءة والتبريد، ويوم تغيير الشربات */
+val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        listOf("buildType INTEGER", "length REAL", "width REAL", "height REAL", "coolers INTEGER", "coolerWatts REAL",
+            "fans INTEGER", "fanWatts REAL", "leds INTEGER", "ledWatts REAL").forEach {
+            db.execSQL("ALTER TABLE warehouses ADD COLUMN $it NOT NULL DEFAULT 0")
+        }
+        db.execSQL("ALTER TABLE days ADD COLUMN lightHours REAL NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE days ADD COLUMN coolerHours REAL NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE cycles ADD COLUMN drinkerSwitchDay INTEGER NOT NULL DEFAULT 7")
+    }
+}
+
 /** الوزن، ثمن الكتاكيت، والمصاريف الإضافية */
 val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -421,7 +463,7 @@ val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
     }
 }
 
-@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 10)
+@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 11)
 @TypeConverters(Converters::class)
 abstract class PoultryDb : RoomDatabase() {
     abstract fun dao(): PoultryDao
@@ -429,7 +471,7 @@ abstract class PoultryDb : RoomDatabase() {
         @Volatile private var inst: PoultryDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c, PoultryDb::class.java, "poultry.db")
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                 .fallbackToDestructiveMigrationFrom(1, 2, 3).build().also { inst = it }
         }
     }

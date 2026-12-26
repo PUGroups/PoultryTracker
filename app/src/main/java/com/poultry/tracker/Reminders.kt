@@ -48,6 +48,9 @@ class DailyCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             if (age in VACCINE_DAYS) notifyOnce("vac_${w.id}", "موعد الفكسين اليوم", "${w.name}: اليوم $age — لا تنسَ الفكسين")
             else if (age + 1 in VACCINE_DAYS) notifyOnce("vac1_${w.id}", "الفكسين غداً", "${w.name}: غداً اليوم ${age + 1} موعد الفكسين")
 
+            if (age == c.drinkerSwitchDay + 1) notifyOnce("drink_${w.id}", "الشربات الأوتوماتيكية", "${w.name}: اليوم $age ابدأ الشربات الأوتوماتيكية")
+            else if (age == c.drinkerSwitchDay) notifyOnce("drink1_${w.id}", "الشربات غداً", "${w.name}: غداً الانتقال من الشربات المحمولة إلى الأوتوماتيكية")
+
             val todayRec = mine.firstOrNull { it.day.dayNumber == age }
             if (todayRec == null && hour >= Settings.reminderHour)
                 notifyOnce("rec_${w.id}", "لم يُسجَّل اليوم", "${w.name}: سجّل الميت والأكل لليوم $age")
