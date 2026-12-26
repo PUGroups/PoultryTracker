@@ -119,8 +119,14 @@ data class Warehouse(
     @ColumnInfo(defaultValue = "0") val fans: Int = 0,              // عدد المراوح (تعمل مع المبردات)
     @ColumnInfo(defaultValue = "0") val fanWatts: Double = 0.0,
     @ColumnInfo(defaultValue = "0") val leds: Int = 0,              // عدد لمبات LED
-    @ColumnInfo(defaultValue = "0") val ledWatts: Double = 0.0
+    @ColumnInfo(defaultValue = "0") val ledWatts: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val expansionStages: Int = 4,   // عدد مراحل التوسعة المخطط لها
+    @ColumnInfo(defaultValue = "0") val curtainGap: Double = 2.0    // المسافة بين الحجاب الأول والثاني (م)
 ) {
+    val gap get() = if (curtainGap > 0) curtainGap else 2.0
+    val stages get() = if (expansionStages > 0) expansionStages else 4
+    /** طول كل مرحلة من مراحل التوسعة */
+    fun stageLength(k: Int) = length * k / stages
     val isArched get() = buildType == 1
     val typeLabel get() = if (isArched) "بيت بلاستيكي مقوس" else "مستودع مبني"
     val area get() = length * width
@@ -206,7 +212,8 @@ data class DayRecord(
     val expenseNote: String = "",
     @ColumnInfo(defaultValue = "0") val avgWeight: Int = 0,  // متوسط وزن العيّنة (غ)، 0 = لم يُوزن
     @ColumnInfo(defaultValue = "0") val lightHours: Double = 0.0,   // ساعات الإضاءة
-    @ColumnInfo(defaultValue = "0") val coolerHours: Double = 0.0   // ساعات تشغيل المبردات والمراوح
+    @ColumnInfo(defaultValue = "0") val coolerHours: Double = 0.0,  // ساعات تشغيل المبردات والمراوح
+    @ColumnInfo(defaultValue = "0") val occupiedLength: Double = 0.0 // توسعة: الطول المشغول بعد التوسعة (م)، 0 = لا توسعة
 ) {
     val feedRemaining get() = feedTotal - feedConsumed
 }
@@ -431,6 +438,15 @@ val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
     }
 }
 
+/** التوسعة والحجابين */
+val MIGRATION_11_12 = object : androidx.room.migration.Migration(11, 12) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE days ADD COLUMN occupiedLength REAL NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE warehouses ADD COLUMN expansionStages INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE warehouses ADD COLUMN curtainGap REAL NOT NULL DEFAULT 0")
+    }
+}
+
 /** نوع المستودع وأبعاده وتجهيزاته، ساعات الإضاءة والتبريد، ويوم تغيير الشربات */
 val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -474,7 +490,7 @@ val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
     }
 }
 
-@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 11)
+@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 12)
 @TypeConverters(Converters::class)
 abstract class PoultryDb : RoomDatabase() {
     abstract fun dao(): PoultryDao
@@ -482,7 +498,7 @@ abstract class PoultryDb : RoomDatabase() {
         @Volatile private var inst: PoultryDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c, PoultryDb::class.java, "poultry.db")
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                 .fallbackToDestructiveMigrationFrom(1, 2, 3).build().also { inst = it }
         }
     }

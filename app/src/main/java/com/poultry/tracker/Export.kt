@@ -56,7 +56,8 @@ object Exporter {
                         }
                     }
                 }
-                val notesTxt = r?.notes?.joinToString(" | ") { noteText(it) } ?: ""
+                val notesTxt = (listOfNotNull(r?.day?.occupiedLength?.takeIf { it > 0 }?.let { "توسعة إلى ${num(it)} م" }) +
+                    (r?.notes?.map { noteText(it) } ?: emptyList())).joinToString(" | ")
                 val meds = r?.meds?.joinToString(" | ") { m ->
                     buildString {
                         append("${m.type.label}: ${m.name}")

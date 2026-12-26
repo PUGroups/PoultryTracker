@@ -102,6 +102,10 @@ data class UiState(
     val weight: WeightInfo? = null,
     val result: CycleResult? = null
 ) {
+    /** التوسعات المسجّلة (اليوم، الطول) بالترتيب */
+    val expansions get() = items.mapNotNull { i -> i.record?.day?.occupiedLength?.takeIf { it > 0 }?.let { i.dayNumber to it } }.sortedBy { it.first }
+    /** الطول المشغول حالياً */
+    val occupied get() = expansions.lastOrNull()?.second
     /** المتبقي حسب السجل (آخر يوم) */
     val remaining get() = items.firstOrNull()?.birdsRemaining ?: (cycle?.initialBirds ?: 0)
     /** ما سُجّل كناقص في المخزون لكل صنف */
@@ -259,6 +263,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveWarehouse(w: Warehouse) = viewModelScope.launch {
         if (w.id == 0L) selectedId.value = dao.insertWarehouse(w) else dao.updateWarehouse(w)
+    }
+    /** تسجيل توسعة اليوم (العامل أو صاحب العمل) */
+    fun recordExpansion(c: Cycle, length: Double) = viewModelScope.launch {
+        val rec = state.value.items.firstOrNull { it.dayNumber == c.age }?.record?.day
+        if (rec != null) dao.updateDay(rec.copy(occupiedLength = length))
+        else dao.insertDay(DayRecord(cycleId = c.id, dayNumber = c.age, occupiedLength = length))
     }
     fun setDrinkerDay(c: Cycle, day: Int) = viewModelScope.launch { dao.updateCycle(c.copy(drinkerSwitchDay = day)) }
     fun deleteWarehouse(w: Warehouse) = viewModelScope.launch {

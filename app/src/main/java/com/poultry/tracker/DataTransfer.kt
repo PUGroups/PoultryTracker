@@ -62,7 +62,7 @@ object DataTransfer {
                     .put("dayNumber", r.dayNumber).put("feedConsumed", r.feedConsumed)
                     .put("gasCylinders", r.gasCylinders).put("dead", r.dead).put("missing", r.missing)
                     .put("expense", r.expense).put("expenseNote", r.expenseNote).put("avgWeight", r.avgWeight)
-                    .put("lightHours", r.lightHours).put("coolerHours", r.coolerHours)
+                    .put("lightHours", r.lightHours).put("coolerHours", r.coolerHours).put("occupiedLength", r.occupiedLength)
                     .put("meds", JSONArray().apply {
                         d.meds.forEach { m ->
                             put(JSONObject().put("name", m.name).put("dose", m.dose).put("type", m.type.name)
@@ -101,7 +101,8 @@ object DataTransfer {
         return JSONObject().put("uid", w.uid).put("name", w.name).put("cityGas", w.cityGas)
             .put("specs", JSONObject().put("buildType", w.buildType).put("length", w.length).put("width", w.width)
                 .put("height", w.height).put("coolers", w.coolers).put("coolerWatts", w.coolerWatts)
-                .put("fans", w.fans).put("fanWatts", w.fanWatts).put("leds", w.leds).put("ledWatts", w.ledWatts))
+                .put("fans", w.fans).put("fanWatts", w.fanWatts).put("leds", w.leds).put("ledWatts", w.ledWatts)
+                .put("expansionStages", w.expansionStages).put("curtainGap", w.curtainGap))
             .put("cycles", cycles).put("deliveries", dels)
     }
 
@@ -214,7 +215,8 @@ object DataTransfer {
     private fun Warehouse.withSpecs(j: JSONObject?): Warehouse = if (j == null) this else copy(
         buildType = j.optInt("buildType"), length = j.optDouble("length", 0.0), width = j.optDouble("width", 0.0),
         height = j.optDouble("height", 0.0), coolers = j.optInt("coolers"), coolerWatts = j.optDouble("coolerWatts", 0.0),
-        fans = j.optInt("fans"), fanWatts = j.optDouble("fanWatts", 0.0), leds = j.optInt("leds"), ledWatts = j.optDouble("ledWatts", 0.0))
+        fans = j.optInt("fans"), fanWatts = j.optDouble("fanWatts", 0.0), leds = j.optInt("leds"), ledWatts = j.optDouble("ledWatts", 0.0),
+        expansionStages = j.optInt("expansionStages", 4), curtainGap = j.optDouble("curtainGap", 2.0))
 
     private fun JSONObject.str(k: String) = optString(k).takeIf { it.isNotEmpty() && it != "null" }
 
@@ -230,7 +232,8 @@ object DataTransfer {
                 dead = dj.optInt("dead"), missing = dj.optInt("missing"),
                 expense = dj.optDouble("expense", 0.0), expenseNote = dj.optString("expenseNote"),
                 avgWeight = dj.optInt("avgWeight"),
-                lightHours = dj.optDouble("lightHours", 0.0), coolerHours = dj.optDouble("coolerHours", 0.0)))
+                lightHours = dj.optDouble("lightHours", 0.0), coolerHours = dj.optDouble("coolerHours", 0.0),
+                occupiedLength = dj.optDouble("occupiedLength", 0.0)))
             dj.optJSONArray("meds")?.let { a ->
                 for (k in 0 until a.length()) {
                     val m = a.getJSONObject(k)

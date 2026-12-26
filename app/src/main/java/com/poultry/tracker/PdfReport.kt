@@ -269,6 +269,7 @@ td.txt { text-align:right; }
                     }
                     chips.append("""<span class="chip" style="background:${col}1A;color:$col">${icon(p, col, 11)}${esc(noteText(nt))}</span>""")
                 }
+                if (r.day.occupiedLength > 0) chips.append("""<span class="chip" style="background:${BROWN}1A;color:$BROWN">${icon(I_BOX, BROWN, 11)}توسعة إلى ${n(r.day.occupiedLength)} م</span>""")
                 if (r.day.expenseNote.isNotBlank()) chips.append("""<span class="chip" style="background:${GREEN}1A;color:$GREEN">${icon(I_MONEY, GREEN, 11)}${esc(r.day.expenseNote)}</span>""")
                 sb.append("""<tr${if (d in VACCINE_DAYS) " class=\"vac\"" else ""}><td><b>$d</b></td><td>${Dates.format(c.startEpochDay + d - 1)}</td>
                     <td>$start</td><td style="color:${if (r.day.dead > 0) RED else "inherit"}">${r.day.dead}</td><td>$birds</td>

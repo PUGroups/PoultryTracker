@@ -158,6 +158,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     var settingsOpen by remember { mutableStateOf(false) }
     var chickDialog by remember { mutableStateOf(false) }
     var drinkerOpen by remember { mutableStateOf(false) }
+    var expansionOpen by remember { mutableStateOf(false) }
     var expenseDialog by remember { mutableStateOf(false) }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
@@ -188,6 +189,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                 }, onCancel = if (cycle != null) ({ starting = false }) else null) }
             } else {
                 item { Header(s, unit) { drinkerOpen = true } }
+                if (cycle.isActive && (s.warehouse?.length ?: 0.0) > 0) item { BroodingCard(s) { expansionOpen = true } }
                 item { UnitSelector(unit, setUnit) }
                 item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }, onPrices = { pricesOpen = true }) }
                 if (Role.isOwner && s.result != null) item {
@@ -268,6 +270,8 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     }
     if (pinOpen) PinDialog { pinOpen = false }
     if (settingsOpen) SettingsDialog { settingsOpen = false }
+    if (expansionOpen && cycle != null && s.warehouse != null) ExpansionDialog(s.warehouse!!, s.occupied, s.remaining,
+        onDismiss = { expansionOpen = false }) { vm.recordExpansion(cycle, it); expansionOpen = false }
     if (drinkerOpen && cycle != null) DrinkerDialog(cycle, onDismiss = { drinkerOpen = false }) { vm.setDrinkerDay(cycle, it); drinkerOpen = false }
     if (chickDialog && cycle != null) AmountDialog("ثمن الكتاكيت الإجمالي (دج)", Icons.Rounded.EggAlt, cycle.chickCost,
         onDismiss = { chickDialog = false }) { _, v -> vm.setChickCost(cycle, v); chickDialog = false }
@@ -604,12 +608,15 @@ private fun WarehouseDialog(w: Warehouse, canDelete: Boolean, onDismiss: () -> U
     var fanW by remember { mutableStateOf(t(w.fanWatts)) }
     var leds by remember { mutableStateOf(t(w.leds)) }
     var ledW by remember { mutableStateOf(t(w.ledWatts)) }
+    var stages by remember { mutableStateOf("${w.stages}") }
+    var gap by remember { mutableStateOf(fmt(w.gap)) }
     var confirm by remember { mutableStateOf(false) }
     val draft = w.copy(name = name.trim(), cityGas = cityGas, buildType = if (arched) 1 else 0,
         length = len.toDoubleOrNull() ?: 0.0, width = wid.toDoubleOrNull() ?: 0.0, height = hei.toDoubleOrNull() ?: 0.0,
         coolers = coolers.toIntOrNull() ?: 0, coolerWatts = coolerW.toDoubleOrNull() ?: 0.0,
         fans = fans.toIntOrNull() ?: 0, fanWatts = fanW.toDoubleOrNull() ?: 0.0,
-        leds = leds.toIntOrNull() ?: 0, ledWatts = ledW.toDoubleOrNull() ?: 0.0)
+        leds = leds.toIntOrNull() ?: 0, ledWatts = ledW.toDoubleOrNull() ?: 0.0,
+        expansionStages = stages.toIntOrNull()?.coerceIn(1, 10) ?: 4, curtainGap = gap.toDoubleOrNull()?.coerceIn(0.5, 5.0) ?: 2.0)
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Warehouse, null, tint = Brown) },
@@ -657,6 +664,14 @@ private fun WarehouseDialog(w: Warehouse, canDelete: Boolean, onDismiss: () -> U
                 }
                 Text("المراوح تُحسب مع ساعات تشغيل المبردات.", fontSize = 12.sp, color = Color.Gray)
 
+                Text("التوسعة والحجابين", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Field("مراحل التوسعة", stages, { stages = it }, Icons.Rounded.ViewWeek, Modifier.weight(1f))
+                    Field("بين الحجابين (م)", gap, { gap = it }, Icons.Rounded.SwapHoriz, Modifier.weight(1f), KeyboardType.Decimal)
+                }
+                if (draft.length > 0) Text("كل مرحلة ${fmt(Math.round(draft.length / draft.stages * 10) / 10.0)} م. " +
+                    "الحجاب الثاني خلف الأول بـ ${fmt(draft.gap)} م ليحفظ الحرارة.", fontSize = 12.sp, color = Color.Gray)
+
                 if (canDelete && Role.isOwner) {
                     if (!confirm) TextButton({ confirm = true }) {
                         Icon(Icons.Rounded.Delete, null, tint = Red); Text(" حذف المستودع", color = Red)
@@ -669,6 +684,110 @@ private fun WarehouseDialog(w: Warehouse, canDelete: Boolean, onDismiss: () -> U
         confirmButton = { Button({ if (name.isNotBlank()) onSave(draft) }) { Text("حفظ") } },
         dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
     )
+}
+
+/** مجسّم المستودع من الأعلى: المساحة المشغولة، الحجاب الأول، الحجاب الثاني، والجزء الفارغ */
+@Composable
+private fun WarehouseSketch(w: Warehouse, occupied: Double?, modifier: Modifier = Modifier) {
+    val surface = MaterialTheme.colorScheme.surfaceVariant
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val curtain1 = Color(0xFFB91C1C); val curtain2 = Color(0xFF92400E)
+    androidx.compose.foundation.Canvas(modifier.fillMaxWidth().height(110.dp)) {
+        val pad = 8.dp.toPx()
+        val ratio = (w.width / w.length).coerceIn(0.12, 0.6).toFloat()
+        val wpx = size.width - pad * 2
+        val hpx = (wpx * ratio).coerceAtMost(size.height - pad * 2)
+        val top = (size.height - hpx) / 2
+        val left = pad
+        val r = if (w.isArched) hpx / 2.2f else 6.dp.toPx()
+        // المستودع كاملاً
+        drawRoundRect(surface, androidx.compose.ui.geometry.Offset(left, top), androidx.compose.ui.geometry.Size(wpx, hpx),
+            androidx.compose.ui.geometry.CornerRadius(r, r))
+        drawRoundRect(onSurface.copy(.35f), androidx.compose.ui.geometry.Offset(left, top), androidx.compose.ui.geometry.Size(wpx, hpx),
+            androidx.compose.ui.geometry.CornerRadius(r, r), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+        // خطوط مراحل التوسعة
+        for (k in 1 until w.stages) {
+            val x = left + wpx - (wpx * k / w.stages)
+            drawLine(onSurface.copy(.18f), androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Offset(x, top + hpx),
+                strokeWidth = 1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+        }
+        val occ = (occupied ?: 0.0).coerceIn(0.0, w.length)
+        if (occ > 0) {
+            val occPx = (wpx * occ / w.length).toFloat()
+            // المساحة المشغولة (من جهة البداية، يمين الشاشة)
+            drawRoundRect(Brush.horizontalGradient(listOf(Color(0xFFFDE68A), Color(0xFFF59E0B))),
+                androidx.compose.ui.geometry.Offset(left + wpx - occPx, top), androidx.compose.ui.geometry.Size(occPx, hpx),
+                androidx.compose.ui.geometry.CornerRadius(r, r))
+            // الحجاب الأول
+            val x1 = left + wpx - occPx
+            if (occ < w.length) drawLine(curtain1, androidx.compose.ui.geometry.Offset(x1, top - 4), androidx.compose.ui.geometry.Offset(x1, top + hpx + 4), strokeWidth = 4.dp.toPx())
+            // الحجاب الثاني (خلف الأول لحفظ الحرارة)
+            val gapPx = (wpx * w.gap / w.length).toFloat()
+            val x2 = x1 - gapPx
+            if (occ + w.gap < w.length) drawLine(curtain2, androidx.compose.ui.geometry.Offset(x2, top - 4), androidx.compose.ui.geometry.Offset(x2, top + hpx + 4),
+                strokeWidth = 3.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 6f)))
+        }
+    }
+}
+
+/** بطاقة التوسعة: المجسّم، الطول المشغول، الكثافة، وسجل التوسعات */
+@Composable
+private fun BroodingCard(s: UiState, onRecord: () -> Unit) {
+    val w = s.warehouse ?: return
+    val occ = s.occupied
+    ElevatedCard(shape = RoundedCornerShape(22.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.OpenInFull, null, tint = Brown)
+                Text("  مساحة التربية", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                FilledTonalButton(onRecord, shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Rounded.OpenInFull, null, modifier = Modifier.size(16.dp)); Text(" توسعة")
+                }
+            }
+            WarehouseSketch(w, occ)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).background(Amber, CircleShape)); Text("مشغول", fontSize = 11.sp)
+                Box(Modifier.size(width = 14.dp, height = 3.dp).background(Color(0xFFB91C1C))); Text("الحجاب 1", fontSize = 11.sp)
+                Box(Modifier.size(width = 14.dp, height = 3.dp).background(Color(0xFF92400E))); Text("الحجاب 2 (+${fmt(w.gap)} م)", fontSize = 11.sp)
+            }
+            if (occ != null) {
+                val area = occ * w.width
+                Text("المشغول ${fmt(occ)} م من ${fmt(w.length)} م" + if (area > 0) " · ${fmt(Math.round(area).toDouble())} م² · " +
+                    "${fmt(Math.round(s.remaining / area * 10) / 10.0)} طائر/م²" else "", fontWeight = FontWeight.SemiBold)
+                Text(s.expansions.joinToString("  ←  ") { "يوم ${it.first}: ${fmt(it.second)} م" }, fontSize = 12.sp, color = Color.Gray)
+            } else Text("لم تُسجَّل مساحة التربية بعد. اضغط «توسعة» لتحديد الجزء المشغول.", fontSize = 13.sp, color = Color.Gray)
+        }
+    }
+}
+
+/** تسجيل توسعة: الطول المشغول بعد التوسعة */
+@Composable
+private fun ExpansionDialog(w: Warehouse, current: Double?, birds: Int, onDismiss: () -> Unit, onSave: (Double) -> Unit) {
+    var len by remember { mutableStateOf(current?.let { fmt(it) } ?: "") }
+    val l = len.toDoubleOrNull()?.coerceIn(0.0, w.length) ?: 0.0
+    AlertDialog(onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.OpenInFull, null, tint = Brown) },
+        title = { Text("تسجيل توسعة") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("اختر مرحلة أو اكتب الطول المشغول بعد نقل الحجاب.", fontSize = 13.sp, color = Color.Gray)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (1..w.stages).forEach { k ->
+                        val v = Math.round(w.stageLength(k) * 10) / 10.0
+                        FilterChip(l == v, { len = fmt(v) }, { Text(if (k == w.stages) "كامل ${fmt(v)} م" else "مرحلة $k: ${fmt(v)} م") })
+                    }
+                }
+                Field("الطول المشغول (م)", len, { len = it }, Icons.Rounded.Straighten, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                if (l > 0) {
+                    WarehouseSketch(w, l)
+                    val area = l * w.width
+                    if (area > 0) Text("${fmt(Math.round(area).toDouble())} م² · ${fmt(Math.round(birds / area * 10) / 10.0)} طائر/م²", fontWeight = FontWeight.SemiBold)
+                    if (l < w.length) Text("الحجاب الأول عند ${fmt(l)} م، والثاني عند ${fmt(minOf(l + w.gap, w.length))} م", fontSize = 12.sp, color = Color.Gray)
+                }
+            }
+        },
+        confirmButton = { Button({ if (l > 0) onSave(l) }) { Text("حفظ التوسعة") } },
+        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
 }
 
 /** يوم الانتقال من الشربات المحمولة إلى الأوتوماتيكية (العامل أو صاحب العمل) */
@@ -819,6 +938,7 @@ private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean,
                 if (d.highMortality) Icon(Icons.Rounded.Warning, "نفوق مرتفع", tint = Red)
                 if ((r?.avgWeight ?: 0) > 0) Icon(Icons.Rounded.Scale, "وزن", tint = Blue)
                 if (d.isVaccineDay) Icon(Icons.Rounded.Vaccines, "فكسين", tint = Purple)
+                if ((r?.occupiedLength ?: 0.0) > 0) Icon(Icons.Rounded.OpenInFull, "توسعة", tint = Brown)
                 if (d.dayNumber == drinkerDay + 1) Icon(Icons.Rounded.WaterDrop, "الشربات الأوتوماتيكية", tint = Blue)
                 if (r == null) Icon(Icons.Rounded.EditNote, "لم يُسجّل", tint = Color.Gray)
                 if (locked) Icon(Icons.Rounded.Lock, "مقفل", tint = Color.Gray)
