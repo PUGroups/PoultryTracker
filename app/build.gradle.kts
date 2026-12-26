@@ -8,6 +8,7 @@ android {
     namespace = "com.poultry.tracker"
     compileSdk = 35
     defaultConfig {
+        resourceConfigurations += listOf("ar", "en")   // لغات المكتبات: العربية والإنجليزية فقط
         applicationId = "com.poultry.tracker"
         minSdk = 24; targetSdk = 35
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
@@ -27,7 +28,10 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // تصغير الحجم: حذف الكود والأيقونات والموارد غير المستعملة
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (ksFile != null) signingConfig = signingConfigs.getByName("release")
         }
         debug {

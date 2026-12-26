@@ -1,7 +1,12 @@
 name: Build APK
 
 on:
-  workflow_dispatch:          # بناء التطوير يدوياً من تبويب Actions
+  workflow_dispatch:          # بناء يدوي من تبويب Actions
+    inputs:
+      release:
+        description: 'نسخة نهائية مصغّرة (بدون إنشاء Release)'
+        type: boolean
+        default: false
   push:
     tags: ['v*']              # نسخة نهائية عند دفع تاغ مثل v1.0.0
 
@@ -35,7 +40,7 @@ jobs:
           KEY_ALIAS: poultry
           KEY_PASSWORD: poultry123
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/v* || "${{ inputs.release }}" == "true" ]]; then
             gradle assembleRelease --no-daemon
             cp app/build/outputs/apk/release/app-release.apk "PoultryTracker-$VERSION_NAME.apk"
           else
