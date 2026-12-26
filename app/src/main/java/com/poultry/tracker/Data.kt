@@ -360,6 +360,22 @@ fun refWeight(day: Int): Int {
     return a.second + (b.second - a.second) * (day - a.first) / (b.first - a.first)
 }
 
+/** الكثافة المقترحة التقريبية (طائر/م²) حسب العمر: الطيور تكبر فتحتاج مساحة أكبر */
+fun recDensity(day: Int): Double = when {
+    day <= 7 -> 40.0
+    day <= 14 -> 25.0
+    day <= 21 -> 18.0
+    day <= 28 -> 14.0
+    day <= 35 -> 12.0
+    else -> 10.0
+}
+
+/** الوزن التقديري للطائر اليوم (غ): آخر وزن عيّنة مُقدَّم حسب المعيار، وإلا المعيار */
+fun estWeight(day: Int, sampleDay: Int?, sampleGrams: Int?): Int =
+    if (sampleDay != null && sampleGrams != null && sampleGrams > 0 && refWeight(sampleDay) > 0)
+        (sampleGrams.toDouble() * refWeight(day) / refWeight(sampleDay)).toInt()
+    else refWeight(day)
+
 /** مصروف إضافي على الدورة (كهرباء، نقل، ...) — لصاحب العمل */
 @Entity(
     tableName = "expenses",

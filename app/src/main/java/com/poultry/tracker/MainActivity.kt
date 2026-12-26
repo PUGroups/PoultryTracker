@@ -270,7 +270,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     }
     if (pinOpen) PinDialog { pinOpen = false }
     if (settingsOpen) SettingsDialog { settingsOpen = false }
-    if (expansionOpen && cycle != null && s.warehouse != null) ExpansionDialog(s.warehouse!!, s.occupied, s.currentGap, s.remaining,
+    if (expansionOpen && cycle != null && s.warehouse != null) ExpansionDialog(s.warehouse!!, s.occupied, s.currentGap, s.remaining, cycle.age,
         onDismiss = { expansionOpen = false }) { l, g -> vm.recordExpansion(cycle, l, g); expansionOpen = false }
     if (drinkerOpen && cycle != null) DrinkerDialog(cycle, onDismiss = { drinkerOpen = false }) { d, n, l -> vm.setDrinkers(cycle, d, n, l); drinkerOpen = false }
     if (chickDialog && cycle != null) AmountDialog(tr("ثمن الكتاكيت الإجمالي (دج)", "Total chicks cost (DA)"), Icons.Rounded.EggAlt, cycle.chickCost,
@@ -755,17 +755,38 @@ private fun BroodingCard(s: UiState, onRecord: () -> Unit) {
             }
             if (occ != null) {
                 val area = occ * w.width
-                Text(tr("المشغول ${fmt(occ)} م من ${fmt(w.length)} م", "Occupied ${fmt(occ)} m of ${fmt(w.length)} m") + if (area > 0) tr(" · ${fmt(Math.round(area).toDouble())} م² · ", " · ${fmt(Math.round(area).toDouble())} m² · ") +
-                    tr("${fmt(Math.round(s.remaining / area * 10) / 10.0)} طائر/م²", "${fmt(Math.round(s.remaining / area * 10) / 10.0)} birds/m²") else "", fontWeight = FontWeight.SemiBold)
+                Text(tr("المشغول ${fmt(occ)} م من ${fmt(w.length)} م", "Occupied ${fmt(occ)} m of ${fmt(w.length)} m") + if (area > 0) tr(" · ${fmt(Math.round(area).toDouble())} م²", " · ${fmt(Math.round(area).toDouble())} m²") else "", fontWeight = FontWeight.SemiBold)
+                if (area > 0) DensityInfo(s, area)
                 Text(s.expansions.joinToString("  ←  ") { tr("يوم ${it.first}: ${fmt(it.second)} م", "Day ${it.first}: ${fmt(it.second)} m") }, fontSize = 12.sp, color = Color.Gray)
             } else Text(tr("لم تُسجَّل مساحة التربية بعد. اضغط «توسعة» لتحديد الجزء المشغول.", "Brooding area not recorded yet. Tap \"Expand\" to set the occupied part."), fontSize = 13.sp, color = Color.Gray)
         }
     }
 }
 
+/** الكثافة التقديرية: طائر/م² و كغ/م² مقارنة بالمقترح لعمر اليوم */
+@Composable
+private fun DensityInfo(s: UiState, area: Double) {
+    val c = s.cycle ?: return
+    val birdsM2 = s.remaining / area
+    val kgM2 = s.remaining * s.estGrams / 1000.0 / area
+    val rec = recDensity(c.age)
+    val over = birdsM2 > rec * 1.1
+    Column(Modifier.fillMaxWidth().background((if (over) Red else Green).copy(.08f), RoundedCornerShape(12.dp)).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(tr("≈ ${fmt(Math.round(birdsM2 * 10) / 10.0)} طائر/م² · ≈ ${fmt(Math.round(kgM2 * 10) / 10.0)} كغ/م²",
+            "≈ ${fmt(Math.round(birdsM2 * 10) / 10.0)} birds/m² · ≈ ${fmt(Math.round(kgM2 * 10) / 10.0)} kg/m²"),
+            fontWeight = FontWeight.Bold, color = if (over) Red else Green)
+        Text(tr("المقترح لعمر اليوم ${c.age}: ≈ ${fmt(rec)} طائر/م² · مساحة ≈ ${fmt(Math.round(s.recArea).toDouble())} م²",
+            "Suggested for day ${c.age}: ≈ ${fmt(rec)} birds/m² · area ≈ ${fmt(Math.round(s.recArea).toDouble())} m²"), fontSize = 12.sp)
+        Text(tr("الوزن التقديري للطائر: ${s.estGrams} غ" + (if (s.weight != null) " (من آخر وزن)" else " (من المعيار)"),
+            "Estimated bird weight: ${s.estGrams} g" + (if (s.weight != null) " (from last weighing)" else " (from reference)")), fontSize = 12.sp, color = Color.Gray)
+        if (over) Text(tr("الطيور كبرت: حان وقت التوسعة", "Birds have grown: time to expand"), color = Red, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    }
+}
+
 /** تسجيل توسعة: الطول المشغول بعد التوسعة */
 @Composable
-private fun ExpansionDialog(w: Warehouse, current: Double?, currentGap: Double, birds: Int, onDismiss: () -> Unit, onSave: (Double, Double) -> Unit) {
+private fun ExpansionDialog(w: Warehouse, current: Double?, currentGap: Double, birds: Int, age: Int = 0, onDismiss: () -> Unit, onSave: (Double, Double) -> Unit) {
     var len by remember { mutableStateOf(current?.let { fmt(it) } ?: "") }
     var gapTxt by remember { mutableStateOf(fmt(currentGap)) }
     val g = gapTxt.toDoubleOrNull()?.coerceIn(0.5, 5.0) ?: currentGap
@@ -783,6 +804,12 @@ private fun ExpansionDialog(w: Warehouse, current: Double?, currentGap: Double, 
                     }
                 }
                 Field(tr("الطول المشغول (م)", "Occupied length (m)"), len, { len = it }, Icons.Rounded.Straighten, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                if (w.width > 0 && age > 0) {
+                    val sug = minOf(w.length, Math.ceil(birds / recDensity(age) / w.width * 2) / 2)
+                    AssistChip({ len = fmt(sug) }, { Text(tr("المقترح لعمر اليوم $age: ${fmt(sug)} م (≈ ${fmt(recDensity(age))} طائر/م²)",
+                        "Suggested for day $age: ${fmt(sug)} m (≈ ${fmt(recDensity(age))} birds/m²)")) },
+                        leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null, tint = Brown, modifier = Modifier.size(18.dp)) })
+                }
                 Text(tr("المسافة بين الحجاب 1 والحجاب 2", "Gap between curtain 1 and curtain 2"), fontWeight = FontWeight.SemiBold)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(1.0, 1.5, 2.0, 2.5, 3.0).forEach { v ->
@@ -793,7 +820,7 @@ private fun ExpansionDialog(w: Warehouse, current: Double?, currentGap: Double, 
                 if (l > 0) {
                     WarehouseSketch(w, l, g)
                     val area = l * w.width
-                    if (area > 0) Text(tr("${fmt(Math.round(area).toDouble())} م² · ${fmt(Math.round(birds / area * 10) / 10.0)} طائر/م²", "${fmt(Math.round(area).toDouble())} m² · ${fmt(Math.round(birds / area * 10) / 10.0)} birds/m²"), fontWeight = FontWeight.SemiBold)
+                    if (area > 0) Text(tr("${fmt(Math.round(area).toDouble())} م² · ≈ ${fmt(Math.round(birds / area * 10) / 10.0)} طائر/م² (تقديري)", "${fmt(Math.round(area).toDouble())} m² · ≈ ${fmt(Math.round(birds / area * 10) / 10.0)} birds/m² (estimate)"), fontWeight = FontWeight.SemiBold)
                     if (l < w.length) Text(tr("الحجاب الأول عند ${fmt(l)} م، والثاني عند ${fmt(minOf(l + g, w.length))} م", "First curtain at ${fmt(l)} m, second at ${fmt(minOf(l + g, w.length))} m"), fontSize = 12.sp, color = Color.Gray)
                 }
             }
@@ -887,9 +914,10 @@ private fun Header(s: UiState, u: FeedUnit, onDrinker: () -> Unit) {
                 IconLine(Icons.Rounded.Warning, tr("نفوق مرتفع اليوم: ${t.record?.day?.dead} (${fmt(Math.round(m * 10) / 10.0)}%)", "High mortality today: ${t.record?.day?.dead} (${fmt(Math.round(m * 10) / 10.0)}%)"), Color.White)
             } }
             s.warehouse?.takeIf { it.area > 0 }?.let { w ->
-                val density = s.remaining / w.area
+                val density = s.remaining / s.usedArea
                 IconLine(if (w.isArched) Icons.Rounded.Roofing else Icons.Rounded.Warehouse,
-                    tr("${w.typeLabel} · ${fmt(Math.round(w.area).toDouble())} م² · ${fmt(Math.round(density * 10) / 10.0)} طائر/م²", "${w.typeLabel} · ${fmt(Math.round(w.area).toDouble())} m² · ${fmt(Math.round(density * 10) / 10.0)} birds/m²"), Color.White)
+                    tr("${w.typeLabel} · ${fmt(Math.round(w.area).toDouble())} م² · ≈ ${fmt(Math.round(density * 10) / 10.0)} طائر/م²", "${w.typeLabel} · ${fmt(Math.round(w.area).toDouble())} m² · ≈ ${fmt(Math.round(density * 10) / 10.0)} birds/m²"), Color.White)
+                if (s.needsExpansion) IconLine(Icons.Rounded.OpenInFull, tr("الطيور كبرت: حان وقت التوسعة", "Birds have grown: time to expand"), Color.White)
             }
             if (c.isActive) Row(Modifier.clickable(onClick = onDrinker), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.WaterDrop, null, tint = Color.White, modifier = Modifier.size(16.dp))

@@ -106,6 +106,15 @@ data class UiState(
     val expansions get() = items.mapNotNull { i -> i.record?.day?.occupiedLength?.takeIf { it > 0 }?.let { i.dayNumber to it } }.sortedBy { it.first }
     /** الطول المشغول حالياً */
     val occupied get() = expansions.lastOrNull()?.second
+    /** الوزن التقديري للطائر اليوم (غ) */
+    val estGrams: Int get() = cycle?.let { estWeight(it.age, weight?.day, weight?.grams) } ?: 0
+    /** المساحة المستعملة الآن: الجزء المشغول، وإلا كل المستودع */
+    val usedArea: Double get() = warehouse?.let { w -> (occupied?.let { it * w.width } ?: w.area) } ?: 0.0
+    /** المساحة المقترحة لعمر اليوم (م²) */
+    val recArea: Double get() = cycle?.let { remaining / recDensity(it.age) } ?: 0.0
+    /** هل حان وقت التوسعة: الكثافة أعلى من المقترح بأكثر من 10% */
+    val needsExpansion: Boolean get() = cycle?.isActive == true && usedArea > 0 && (warehouse?.let { occupied == null || occupied!! < it.length } == true) &&
+        remaining / usedArea > recDensity(cycle!!.age) * 1.1
     /** المسافة الحالية بين الحجابين: من آخر توسعة، وإلا من إعداد المستودع */
     val currentGap: Double get() = items.firstOrNull { (it.record?.day?.occupiedLength ?: 0.0) > 0 }?.record?.day?.curtainGap
         ?.takeIf { it > 0 } ?: (warehouse?.gap ?: 2.0)
