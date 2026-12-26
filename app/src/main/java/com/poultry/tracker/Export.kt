@@ -66,14 +66,14 @@ object Exporter {
                         if (m.dose.isNotBlank()) append(" (${m.dose})")
                     }
                 } ?: ""
-                row(n, Dates.format(c.startEpochDay + n - 1), birdLabel(n), start, dd, birds,
+                row(n, Dates.format(c.startEpochDay + n - 1), birdLabel(n, c.breed), start, dd, birds,
                     r?.day?.feedConsumed,
                     r?.day?.gasCylinders, r?.day?.expense, r?.day?.expenseNote, meds, notesTxt)
             }
             row()
             row(tr("ملخص الدورة", "Cycle summary"))
             days.values.filter { it.day.avgWeight > 0 }.maxByOrNull { it.day.dayNumber }?.let { wr ->
-                row(tr("آخر وزن للعيّنة (غ)", "Last sample weight (g)"), wr.day.avgWeight, tr("اليوم", "Day"), wr.day.dayNumber, tr("المعيار التقريبي (غ)", "Approx. reference (g)"), refWeight(wr.day.dayNumber))
+                row(tr("آخر وزن للعيّنة (غ)", "Last sample weight (g)"), wr.day.avgWeight, tr("اليوم", "Day"), wr.day.dayNumber, tr("المعيار التقريبي (غ)", "Approx. reference (g)"), refWeight(wr.day.dayNumber, c.breed))
             }
             if (Role.isOwner) {
                 val res = cycleResult(c, days.values, dao.expensesOnce(c.id), w)

@@ -14,9 +14,10 @@ data class DayItem(
     val date: String,
     val record: DayWithMeds?,
     val birdsStart: Int,       // العدد في بداية اليوم
-    val birdsRemaining: Int    // المتبقي بعد الميت
+    val birdsRemaining: Int,   // المتبقي بعد الميت
+    val breed: Breed = Breed.ROSS_308
 ) {
-    val label get() = birdLabel(dayNumber)
+    val label get() = birdLabel(dayNumber, breed)
     val isVaccineDay get() = dayNumber in VACCINE_DAYS
     /** نسبة النفوق في هذا اليوم (%) */
     val highMortality: Boolean get() = Settings.isHighMortality(record?.day?.dead ?: 0, birdsStart)
@@ -107,14 +108,14 @@ data class UiState(
     /** الطول المشغول حالياً */
     val occupied get() = expansions.lastOrNull()?.second
     /** الوزن التقديري للطائر اليوم (غ) */
-    val estGrams: Int get() = cycle?.let { estWeight(it.age, weight?.day, weight?.grams) } ?: 0
+    val estGrams: Int get() = cycle?.let { estWeight(it.age, weight?.day, weight?.grams, it.breed) } ?: 0
     /** المساحة المستعملة الآن: الجزء المشغول، وإلا كل المستودع */
     val usedArea: Double get() = warehouse?.let { w -> (occupied?.let { it * w.width } ?: w.area) } ?: 0.0
     /** المساحة المقترحة لعمر اليوم (م²) */
-    val recArea: Double get() = cycle?.let { remaining / recDensity(it.age) } ?: 0.0
+    val recArea: Double get() = cycle?.let { remaining / recDensity(it.age, it.breed) } ?: 0.0
     /** هل حان وقت التوسعة: الكثافة أعلى من المقترح بأكثر من 10% */
     val needsExpansion: Boolean get() = cycle?.isActive == true && usedArea > 0 && (warehouse?.let { occupied == null || occupied!! < it.length } == true) &&
-        remaining / usedArea > recDensity(cycle!!.age) * 1.1
+        remaining / usedArea > recDensity(cycle!!.age, cycle!!.breed) * 1.1
     /** المسافة الحالية بين الحجابين: من آخر توسعة، وإلا من إعداد المستودع */
     val currentGap: Double get() = items.firstOrNull { (it.record?.day?.occupiedLength ?: 0.0) > 0 }?.record?.day?.curtainGap
         ?.takeIf { it > 0 } ?: (warehouse?.gap ?: 2.0)
@@ -218,7 +219,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val r = byDay[n]
             val start = birds
             birds -= (r?.day?.dead ?: 0) + (r?.day?.missing ?: 0)
-            DayItem(n, Dates.format(c.startEpochDay + n - 1), r, start, birds)
+            DayItem(n, Dates.format(c.startEpochDay + n - 1), r, start, birds, c.breed)
         }.reversed()
         return base.copy(
             cycle = c, items = items, pastCycles = all.filter { it.id != c.id },
@@ -240,7 +241,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val alive = items.firstOrNull { it.dayNumber == d }?.birdsRemaining ?: return null
         val feed = recs.filter { it.day.dayNumber <= d }.sumOf { it.day.feedConsumed }
         val meat = alive * last.day.avgWeight / 1000.0
-        return WeightInfo(d, last.day.avgWeight, refWeight(d), if (meat > 0 && feed > 0) feed / meat else null)
+        return WeightInfo(d, last.day.avgWeight, refWeight(d, items.firstOrNull()?.breed ?: Breed.ROSS_308), if (meat > 0 && feed > 0) feed / meat else null)
     }
 
     fun addExpense(title: String, amount: Double) = viewModelScope.launch {
@@ -250,9 +251,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteExpense(e: Expense) = viewModelScope.launch { dao.deleteExpense(e) }
     fun setChickCost(c: Cycle, v: Double) = viewModelScope.launch { dao.updateCycle(c.copy(chickCost = v)) }
 
-    fun startCycle(name: String, startEpochDay: Long, birds: Int) = viewModelScope.launch {
+    fun startCycle(name: String, startEpochDay: Long, birds: Int, breed: Breed = Breed.ROSS_308) = viewModelScope.launch {
         val w = state.value.warehouse ?: return@launch
-        dao.insertCycle(Cycle(warehouseId = w.id, name = name, startEpochDay = startEpochDay, initialBirds = birds))
+        dao.insertCycle(Cycle(warehouseId = w.id, name = name, startEpochDay = startEpochDay, initialBirds = birds,
+            breedId = breed.ordinal, drinkerSwitchDay = breed.drinkerDays))
     }
 
     fun export(w: Warehouse) = viewModelScope.launch {

@@ -184,8 +184,8 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             } else if (cycle == null || starting) {
                 item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }, onPrices = { pricesOpen = true }) }
                 if (!Role.isOwner) item { OwnerOnlyCard(tr("بدء تربية جديدة يكون من صاحب العمل", "Starting a new cycle is done by the owner")) { pinOpen = true } }
-                else item { StartCycleCard(onStart = { n, age, birds ->
-                    vm.startCycle(n, Dates.todayEpoch() - (age - 1), birds); starting = false
+                else item { StartCycleCard(onStart = { n, age, birds, br ->
+                    vm.startCycle(n, Dates.todayEpoch() - (age - 1), birds, br); starting = false
                 }, onCancel = if (cycle != null) ({ starting = false }) else null) }
             } else {
                 item { Header(s, unit) { drinkerOpen = true } }
@@ -270,7 +270,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     }
     if (pinOpen) PinDialog { pinOpen = false }
     if (settingsOpen) SettingsDialog { settingsOpen = false }
-    if (expansionOpen && cycle != null && s.warehouse != null) ExpansionDialog(s.warehouse!!, s.occupied, s.currentGap, s.remaining, cycle.age,
+    if (expansionOpen && cycle != null && s.warehouse != null) ExpansionDialog(s.warehouse!!, s.occupied, s.currentGap, s.remaining, cycle.age, cycle.breed,
         onDismiss = { expansionOpen = false }) { l, g -> vm.recordExpansion(cycle, l, g); expansionOpen = false }
     if (drinkerOpen && cycle != null) DrinkerDialog(cycle, onDismiss = { drinkerOpen = false }) { d, n, l -> vm.setDrinkers(cycle, d, n, l); drinkerOpen = false }
     if (chickDialog && cycle != null) AmountDialog(tr("ثمن الكتاكيت الإجمالي (دج)", "Total chicks cost (DA)"), Icons.Rounded.EggAlt, cycle.chickCost,
@@ -769,7 +769,7 @@ private fun DensityInfo(s: UiState, area: Double) {
     val c = s.cycle ?: return
     val birdsM2 = s.remaining / area
     val kgM2 = s.remaining * s.estGrams / 1000.0 / area
-    val rec = recDensity(c.age)
+    val rec = recDensity(c.age, c.breed)
     val over = birdsM2 > rec * 1.1
     Column(Modifier.fillMaxWidth().background((if (over) Red else Green).copy(.08f), RoundedCornerShape(12.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -786,7 +786,7 @@ private fun DensityInfo(s: UiState, area: Double) {
 
 /** تسجيل توسعة: الطول المشغول بعد التوسعة */
 @Composable
-private fun ExpansionDialog(w: Warehouse, current: Double?, currentGap: Double, birds: Int, age: Int = 0, onDismiss: () -> Unit, onSave: (Double, Double) -> Unit) {
+private fun ExpansionDialog(w: Warehouse, current: Double?, currentGap: Double, birds: Int, age: Int = 0, breed: Breed = Breed.ROSS_308, onDismiss: () -> Unit, onSave: (Double, Double) -> Unit) {
     var len by remember { mutableStateOf(current?.let { fmt(it) } ?: "") }
     var gapTxt by remember { mutableStateOf(fmt(currentGap)) }
     val g = gapTxt.toDoubleOrNull()?.coerceIn(0.5, 5.0) ?: currentGap
@@ -805,9 +805,9 @@ private fun ExpansionDialog(w: Warehouse, current: Double?, currentGap: Double, 
                 }
                 Field(tr("الطول المشغول (م)", "Occupied length (m)"), len, { len = it }, Icons.Rounded.Straighten, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                 if (w.width > 0 && age > 0) {
-                    val sug = minOf(w.length, Math.ceil(birds / recDensity(age) / w.width * 2) / 2)
-                    AssistChip({ len = fmt(sug) }, { Text(tr("المقترح لعمر اليوم $age: ${fmt(sug)} م (≈ ${fmt(recDensity(age))} طائر/م²)",
-                        "Suggested for day $age: ${fmt(sug)} m (≈ ${fmt(recDensity(age))} birds/m²)")) },
+                    val sug = minOf(w.length, Math.ceil(birds / recDensity(age, breed) / w.width * 2) / 2)
+                    AssistChip({ len = fmt(sug) }, { Text(tr("المقترح لعمر اليوم $age: ${fmt(sug)} م (≈ ${fmt(recDensity(age, breed))} طائر/م²)",
+                        "Suggested for day $age: ${fmt(sug)} m (≈ ${fmt(recDensity(age, breed))} birds/m²)")) },
                         leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null, tint = Brown, modifier = Modifier.size(18.dp)) })
                 }
                 Text(tr("المسافة بين الحجاب 1 والحجاب 2", "Gap between curtain 1 and curtain 2"), fontWeight = FontWeight.SemiBold)
@@ -866,7 +866,8 @@ private fun DrinkerDialog(c: Cycle, onDismiss: () -> Unit, onSave: (Int, Int, Do
 }
 
 @Composable
-private fun StartCycleCard(onStart: (String, Int, Int) -> Unit, onCancel: (() -> Unit)?) {
+private fun StartCycleCard(onStart: (String, Int, Int, Breed) -> Unit, onCancel: (() -> Unit)?) {
+    var breed by remember { mutableStateOf(Breed.ROSS_308) }
     var name by remember { mutableStateOf(tr("دورة ${Dates.format(Dates.todayEpoch())}", "Cycle ${Dates.format(Dates.todayEpoch())}")) }
     var age by remember { mutableStateOf("1") }
     var birds by remember { mutableStateOf("") }
@@ -880,9 +881,18 @@ private fun StartCycleCard(onStart: (String, Int, Int) -> Unit, onCancel: (() ->
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field(tr("اسم الدورة", "Cycle name"), name, { name = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
+                Text(tr("السلالة", "Breed"), fontWeight = FontWeight.Bold)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Breed.entries.forEach { b ->
+                        FilterChip(breed == b, { breed = b }, { Text(b.label) },
+                            leadingIcon = { Icon(if (b.isTurkey) Icons.Rounded.Egg else Icons.Rounded.EggAlt, null, modifier = Modifier.size(18.dp)) })
+                    }
+                }
+                Text(tr("مدة التربية المتوقعة: ≈ ${breed.expectedDays} يوم", "Expected rearing period: ≈ ${breed.expectedDays} days") +
+                    if (breed.isTurkey) tr(" (الذكور حتى 5-6 أشهر)", " (toms up to 5-6 months)") else "", fontSize = 12.sp, color = Color.Gray)
                 Field(tr("عدد الكتاكيت", "Chicks count"), birds, { birds = it }, Icons.Rounded.Pets, Modifier.fillMaxWidth())
                 Field(tr("عمر الكتاكيت اليوم (1 = دخلت اليوم)", "Chicks age today (1 = arrived today)"), age, { age = it }, Icons.Rounded.CalendarToday, Modifier.fillMaxWidth())
-                Button(onClick = { onStart(name, (age.toIntOrNull() ?: 1).coerceAtLeast(1), birds.toIntOrNull() ?: 0) },
+                Button(onClick = { onStart(name, (age.toIntOrNull() ?: 1).coerceAtLeast(1), birds.toIntOrNull() ?: 0, breed) },
                     enabled = (birds.toIntOrNull() ?: 0) > 0, modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.PlayArrow, null); Text(tr(" ابدأ", " Start")) }
                 if (onCancel != null) TextButton(onCancel, Modifier.fillMaxWidth()) { Text(tr("إلغاء", "Cancel")) }
@@ -895,7 +905,7 @@ private fun StartCycleCard(onStart: (String, Int, Int) -> Unit, onCancel: (() ->
 private fun Header(s: UiState, u: FeedUnit, onDrinker: () -> Unit) {
     val c = s.cycle!!
     val remaining = s.items.firstOrNull()?.birdsRemaining ?: c.initialBirds
-    val label = birdLabel(c.age)
+    val label = birdLabel(c.age, c.breed)
     Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Amber, Brown)), RoundedCornerShape(28.dp)).padding(20.dp)) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -908,7 +918,14 @@ private fun Header(s: UiState, u: FeedUnit, onDrinker: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Text(tr("العمر: اليوم ${c.age} — $label", "Age: day ${c.age} — $label"), color = Color.White.copy(.9f))
+            Text(tr("العمر: اليوم ${c.age} — $label · ${c.breed.label}", "Age: day ${c.age} — $label · ${c.breed.label}"), color = Color.White.copy(.9f))
+            if (c.isActive) {
+                val left = c.expectedDays - c.age
+                IconLine(Icons.Rounded.Flag, if (left > 0) tr("البيع المتوقع: اليوم ≈ ${c.expectedDays} (بعد ${left} يوم)", "Expected sale: day ≈ ${c.expectedDays} (in $left days)")
+                    else tr("بلغت مدة التربية المتوقعة (≈ ${c.expectedDays} يوم)", "Expected rearing period reached (≈ ${c.expectedDays} days)"), Color.White)
+                LinearProgressIndicator(progress = { (c.age.toFloat() / c.expectedDays).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).height(6.dp), color = Color.White, trackColor = Color.White.copy(.25f))
+            }
             Text(tr("$remaining $label حيّة", "$remaining $label alive"), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
             s.items.firstOrNull()?.takeIf { it.highMortality }?.let { t -> t.mortality?.let { m ->
                 IconLine(Icons.Rounded.Warning, tr("نفوق مرتفع اليوم: ${t.record?.day?.dead} (${fmt(Math.round(m * 10) / 10.0)}%)", "High mortality today: ${t.record?.day?.dead} (${fmt(Math.round(m * 10) / 10.0)}%)"), Color.White)
@@ -1130,7 +1147,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 Field(tr("الميت اليوم", "Dead today"), dead, { dead = it }, Icons.Rounded.HeartBroken, Modifier.fillMaxWidth())
                 Text(tr("المتبقي الكلي: $remainingBirds $label", "Total remaining: $remainingBirds $label"), color = Green, fontWeight = FontWeight.Bold)
                 Field(tr("متوسط وزن العيّنة (غ) — اختياري", "Average sample weight (g) — optional"), weight, { weight = it }, Icons.Rounded.Scale, Modifier.fillMaxWidth())
-                Text(tr("زن 10 طيور أو أكثر واقسم على عددها. المعيار التقريبي لليوم ${item.dayNumber}: ${refWeight(item.dayNumber)} غ", "Weigh 10 or more birds and divide by their number. Approx. reference for day ${item.dayNumber}: ${refWeight(item.dayNumber)} g"),
+                Text(tr("زن 10 طيور أو أكثر واقسم على عددها. المعيار التقريبي لليوم ${item.dayNumber}: ${refWeight(item.dayNumber, cycle.breed)} غ", "Weigh 10 or more birds and divide by their number. Approx. reference for day ${item.dayNumber}: ${refWeight(item.dayNumber, cycle.breed)} g"),
                     fontSize = 12.sp, color = Color.Gray)
 
                 Section(Icons.Rounded.Grass, tr("الأكل (${u.label})", "Feed (${u.label})"), Amber)

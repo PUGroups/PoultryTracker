@@ -51,6 +51,9 @@ class DailyCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             if (age == c.drinkerSwitchDay + 1) notifyOnce("drink_${w.id}", tr("الشربات الأوتوماتيكية", "Automatic drinkers"), tr("${w.name}: اليوم $age ابدأ الشربات الأوتوماتيكية", "${w.name}: day $age start automatic drinkers"))
             else if (age == c.drinkerSwitchDay) notifyOnce("drink1_${w.id}", tr("الشربات غداً", "Drinkers tomorrow"), tr("${w.name}: غداً الانتقال من الشربات المحمولة إلى الأوتوماتيكية", "${w.name}: tomorrow switch from portable to automatic drinkers"))
 
+            if (age == c.expectedDays) notifyOnce("sale_${w.id}", tr("موعد البيع المتوقع", "Expected sale date"),
+                tr("${w.name}: بلغت ${c.breed.label} مدة التربية المتوقعة (${c.expectedDays} يوم)", "${w.name}: ${c.breed.label} reached the expected rearing period (${c.expectedDays} days)"))
+
             val todayRec = mine.firstOrNull { it.day.dayNumber == age }
             if (todayRec == null && hour >= Settings.reminderHour)
                 notifyOnce("rec_${w.id}", tr("لم يُسجَّل اليوم", "Day not recorded"), tr("${w.name}: سجّل الميت والأكل لليوم $age", "${w.name}: record dead and feed for day $age"))

@@ -189,7 +189,7 @@ td.txt { text-align:start; }
 
             sb.append("""<div class="cycle"><h2>${icon(I_BIRD, AMBER)} ${esc(c.name)}</h2>
               <div class="cyc-head"><div><b>${tr("البداية:", "Start:")}</b> ${Dates.format(c.startEpochDay)} &nbsp;·&nbsp; <b>${tr("العمر:", "Age:")}</b> ${c.age} ${tr("يوم", "days")}
-              &nbsp;·&nbsp; <b>${birdLabel(c.age)}</b></div>
+              &nbsp;·&nbsp; <b>${birdLabel(c.age, c.breed)}</b> · ${c.breed.label}</div>
               <span class="tag" style="background:${if (c.isActive) GREEN else BLUE}">${if (c.isActive) tr("جارية", "Active") else tr("مُباعة ${Dates.format(c.soldEpochDay!!)}", "Sold ${Dates.format(c.soldEpochDay!!)}")}</span></div>
               <div class="grid">""")
             sb.append(kpi(I_BIRD, GREEN, tr("حيّة من ${c.initialBirds}", "Alive of ${c.initialBirds}"), "$alive"))
@@ -210,7 +210,7 @@ td.txt { text-align:start; }
                 val aliveAt = c.initialBirds - recs.filter { it.day.dayNumber <= dN }.sumOf { it.day.dead + it.day.missing }
                 val feedAt = recs.filter { it.day.dayNumber <= dN }.sumOf { it.day.feedConsumed }
                 val meat = aliveAt * wr.day.avgWeight / 1000.0
-                sb.append(kpi(I_BIRD, BLUE, tr("الوزن (يوم $dN) · المعيار ${refWeight(dN)} غ", "Weight (day $dN) · reference ${refWeight(dN)} g"), tr("${wr.day.avgWeight} غ", "${wr.day.avgWeight} g"),
+                sb.append(kpi(I_BIRD, BLUE, tr("الوزن (يوم $dN) · المعيار ${refWeight(dN, c.breed)} غ", "Weight (day $dN) · reference ${refWeight(dN, c.breed)} g"), tr("${wr.day.avgWeight} غ", "${wr.day.avgWeight} g"),
                     if (meat > 0 && feedAt > 0) "FCR ${n(Math.round(feedAt / meat * 100) / 100.0)}" else ""))
             }
             if (!c.isActive && Role.isOwner) sb.append(kpi(I_MONEY, BLUE, tr("بيع ${c.soldCount}", "Sold ${c.soldCount}"), tr("${n(c.soldAmount)} دج", "${n(c.soldAmount)} DA"),

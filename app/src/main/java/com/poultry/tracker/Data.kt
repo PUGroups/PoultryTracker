@@ -205,12 +205,16 @@ data class Cycle(
     @ColumnInfo(defaultValue = "0") val chickCost: Double = 0.0,  // ثمن الكتاكيت الإجمالي
     @ColumnInfo(defaultValue = "7") val drinkerSwitchDay: Int = 7,  // آخر يوم للشربات المحمولة، بعده الأوتوماتيكية
     @ColumnInfo(defaultValue = "0") val drinkerCount: Int = 0,      // عدد الشربات المحمولة (0 = المقترح)
-    @ColumnInfo(defaultValue = "0") val drinkerLiters: Double = 0.0 // سعة الشربة الواحدة (لتر)
+    @ColumnInfo(defaultValue = "0") val drinkerLiters: Double = 0.0, // سعة الشربة الواحدة (لتر)
+    @ColumnInfo(defaultValue = "0") val breedId: Int = 0            // السلالة (Breed)
 ) {
     /** عدد الشربات المحمولة المقترح: شربة لكل 80 كتكوت تقريباً */
     val suggestedDrinkers get() = (initialBirds + 79) / 80
     /** عدد الشربات المحمولة: ما حدده المستخدم، وإلا المقترح */
     val manualDrinkers get() = if (drinkerCount > 0) drinkerCount else suggestedDrinkers
+    val breed get() = Breed.of(breedId)
+    /** اليوم المتوقع للبيع حسب السلالة */
+    val expectedDays get() = breed.expectedDays
     val litersPerDrinker get() = if (drinkerLiters > 0) drinkerLiters else 4.0
     val isActive get() = soldEpochDay == null
     /** الفرق بين المتبقي حسب السجل والمُباع فعلاً (يُحسب عند البيع) */
@@ -352,29 +356,60 @@ object Settings {
         set(v) { prefs?.edit()?.putBoolean("notifications", v)?.apply() }
 }
 
-/** الوزن المرجعي التقريبي (غ) حسب العمر — دجاج اللحم الحديث */
-private val REF_WEIGHTS = listOf(0 to 42, 7 to 190, 14 to 480, 21 to 950, 28 to 1550, 35 to 2200, 42 to 2900, 49 to 3500)
-fun refWeight(day: Int): Int {
-    val (a, b) = REF_WEIGHTS.zipWithNext().firstOrNull { day in it.first.first..it.second.first }
-        ?: return REF_WEIGHTS.last().second
-    return a.second + (b.second - a.second) * (day - a.first) / (b.first - a.first)
+/**
+ * السلالات: منحنى الوزن المرجعي (غ حسب اليوم)، مدة التربية المتوقعة، الكثافة المقترحة، وتسمية الطيور.
+ * المصادر: Ross 308 و Arbor Acres Plus (Aviagen 2022)، Cobb500 (2022)، ديك رومي Hybrid Converter (ذكور، Hendrix Genetics).
+ */
+enum class Breed(private val ar: String, private val en: String, val isTurkey: Boolean,
+                 private val weights: List<Pair<Int, Int>>, val expectedDays: Int, val drinkerDays: Int) {
+    ROSS_308("روس 308", "Ross 308", false,
+        listOf(0 to 44, 7 to 213, 14 to 533, 21 to 1012, 28 to 1616, 35 to 2296, 42 to 2998, 49 to 3681, 56 to 4318), 45, 7),
+    COBB_500("كوب 500", "Cobb 500", false,
+        listOf(0 to 42, 7 to 202, 14 to 570, 21 to 1116, 28 to 1783, 35 to 2521, 42 to 3278, 49 to 4001, 56 to 4641), 45, 7),
+    ARBOR_ACRES("أربور إيكرز بلس", "Arbor Acres Plus", false,
+        listOf(0 to 44, 7 to 209, 14 to 527, 21 to 1006, 28 to 1611, 35 to 2287, 42 to 2981, 49 to 3649, 56 to 4263), 45, 7),
+    TURKEY("ديك رومي", "Turkey", true,
+        listOf(0 to 55, 7 to 160, 14 to 360, 21 to 730, 28 to 1340, 35 to 2060, 42 to 2940, 49 to 3990, 56 to 5100,
+            63 to 6270, 70 to 7590, 77 to 9010, 84 to 10420, 91 to 11900, 98 to 13440, 105 to 14940, 112 to 16470,
+            119 to 17920, 126 to 19260, 133 to 20510, 140 to 21700, 147 to 22850, 154 to 23940), 150, 14);
+
+    val label get() = tr(ar, en)
+
+    /** الوزن المرجعي التقريبي (غ) لهذا اليوم */
+    fun weight(day: Int): Int {
+        val (a, b) = weights.zipWithNext().firstOrNull { day in it.first.first..it.second.first } ?: return weights.last().second
+        return a.second + (b.second - a.second) * (day - a.first) / (b.first - a.first)
+    }
+
+    /** الكثافة المقترحة التقريبية (طائر/م²) حسب العمر */
+    fun density(day: Int): Double = if (isTurkey) when {
+        day <= 42 -> 9.0      // حتى 6 أسابيع
+        day <= 98 -> 4.5      // 6 إلى 14 أسبوعاً
+        else -> 3.0
+    } else when {
+        day <= 7 -> 40.0
+        day <= 14 -> 25.0
+        day <= 21 -> 18.0
+        day <= 28 -> 14.0
+        day <= 35 -> 12.0
+        else -> 10.0
+    }
+
+    /** تسمية الطيور حسب العمر */
+    fun birdLabel(day: Int) = if (isTurkey) { if (day <= 56) tr("فراخ الرومي", "Poults") else tr("ديك رومي", "Turkeys") }
+        else { if (day <= 21) tr("كتاكيت", "Chicks") else tr("دجاج", "Chickens") }
+
+    companion object { fun of(i: Int) = entries.getOrElse(i) { ROSS_308 } }
 }
 
-/** الكثافة المقترحة التقريبية (طائر/م²) حسب العمر: الطيور تكبر فتحتاج مساحة أكبر */
-fun recDensity(day: Int): Double = when {
-    day <= 7 -> 40.0
-    day <= 14 -> 25.0
-    day <= 21 -> 18.0
-    day <= 28 -> 14.0
-    day <= 35 -> 12.0
-    else -> 10.0
-}
+fun refWeight(day: Int, breed: Breed = Breed.ROSS_308) = breed.weight(day)
+fun recDensity(day: Int, breed: Breed = Breed.ROSS_308) = breed.density(day)
 
 /** الوزن التقديري للطائر اليوم (غ): آخر وزن عيّنة مُقدَّم حسب المعيار، وإلا المعيار */
-fun estWeight(day: Int, sampleDay: Int?, sampleGrams: Int?): Int =
-    if (sampleDay != null && sampleGrams != null && sampleGrams > 0 && refWeight(sampleDay) > 0)
-        (sampleGrams.toDouble() * refWeight(day) / refWeight(sampleDay)).toInt()
-    else refWeight(day)
+fun estWeight(day: Int, sampleDay: Int?, sampleGrams: Int?, breed: Breed = Breed.ROSS_308): Int =
+    if (sampleDay != null && sampleGrams != null && sampleGrams > 0 && refWeight(sampleDay, breed) > 0)
+        (sampleGrams.toDouble() * refWeight(day, breed) / refWeight(sampleDay, breed)).toInt()
+    else refWeight(day, breed)
 
 /** مصروف إضافي على الدورة (كهرباء، نقل، ...) — لصاحب العمل */
 @Entity(
@@ -389,7 +424,7 @@ data class Expense(
     val title: String,
     val amount: Double
 )
-fun birdLabel(dayNumber: Int) = if (dayNumber <= 21) tr("كتاكيت", "Chicks") else tr("دجاج", "Chickens")
+fun birdLabel(dayNumber: Int, breed: Breed = Breed.ROSS_308) = breed.birdLabel(dayNumber)
 
 class Converters {
     @TypeConverter fun fromType(t: MedType) = t.name
@@ -488,6 +523,13 @@ val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
     }
 }
 
+/** السلالة */
+val MIGRATION_14_15 = object : androidx.room.migration.Migration(14, 15) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE cycles ADD COLUMN breedId INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 /** عدد الشربات المحمولة وسعتها */
 val MIGRATION_13_14 = object : androidx.room.migration.Migration(13, 14) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -555,7 +597,7 @@ val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
     }
 }
 
-@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 14)
+@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 15)
 @TypeConverters(Converters::class)
 abstract class PoultryDb : RoomDatabase() {
     abstract fun dao(): PoultryDao
@@ -563,7 +605,7 @@ abstract class PoultryDb : RoomDatabase() {
         @Volatile private var inst: PoultryDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c, PoultryDb::class.java, "poultry.db")
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .fallbackToDestructiveMigrationFrom(1, 2, 3).build().also { inst = it }
         }
     }

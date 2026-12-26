@@ -80,7 +80,7 @@ object DataTransfer {
             }
             val cj = JSONObject().put("name", c.name).put("startEpochDay", c.startEpochDay)
                 .put("initialBirds", c.initialBirds).put("drinkerSwitchDay", c.drinkerSwitchDay)
-                .put("drinkerCount", c.drinkerCount).put("drinkerLiters", c.drinkerLiters).put("days", days)
+                .put("drinkerCount", c.drinkerCount).put("breedId", c.breedId).put("drinkerLiters", c.drinkerLiters).put("days", days)
             if (full) {
                 cj.put("chickCost", c.chickCost)
                 cj.put("expenses", JSONArray().apply {
@@ -301,7 +301,7 @@ object DataTransfer {
                     nCycles++
                     dao.insertCycle(Cycle(warehouseId = w.id, name = cj.getString("name"),
                         startEpochDay = start, initialBirds = cj.getInt("initialBirds"),
-                        drinkerSwitchDay = cj.optInt("drinkerSwitchDay", 7)))
+                        drinkerSwitchDay = cj.optInt("drinkerSwitchDay", 7), breedId = cj.optInt("breedId")))
                 }
                 // يوم الشربات يحدده العامل أيضاً: نأخذ قيمته
                 dao.cyclesOf(w.id).firstOrNull { it.id == cycleId }?.let { ex ->
@@ -359,7 +359,8 @@ object DataTransfer {
                     soldEpochDay = if (cj.has("soldEpochDay")) cj.getLong("soldEpochDay") else null,
                     soldCount = cj.optInt("soldCount"), soldAmount = cj.optDouble("soldAmount", 0.0),
                     chickCost = cj.optDouble("chickCost", 0.0), drinkerSwitchDay = cj.optInt("drinkerSwitchDay", 7),
-                    drinkerCount = cj.optInt("drinkerCount"), drinkerLiters = cj.optDouble("drinkerLiters", 0.0)))
+                    drinkerCount = cj.optInt("drinkerCount"), drinkerLiters = cj.optDouble("drinkerLiters", 0.0),
+                    breedId = cj.optInt("breedId")))
                 cj.optJSONArray("expenses")?.let { a ->
                     for (k in 0 until a.length()) {
                         val e = a.getJSONObject(k)
