@@ -133,7 +133,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importScope.launch {
             importMsg = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DataTransfer.import(ctx, uri) } }.fold(
-                { r -> tr("تم استيراد «${r.warehouse}»: ${r.days} يوم، ${r.cycles} دورة جديدة، ${r.deliveries} توصيل جديد", "Imported "${r.warehouse}": ${r.days} days, ${r.cycles} new cycles, ${r.deliveries} new deliveries") +
+                { r -> tr("تم استيراد «${r.warehouse}»: ${r.days} يوم، ${r.cycles} دورة جديدة، ${r.deliveries} توصيل جديد", "Imported \"${r.warehouse}\": ${r.days} days, ${r.cycles} new cycles, ${r.deliveries} new deliveries") +
                     r.warnings.joinToString("") { tr("\n\nتنبيه: $it", "\n\nWarning: $it") } },
                 { e -> tr("فشل الاستيراد: ${e.message}", "Failed to import: ${e.message}") })
         }
@@ -211,7 +211,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                 }
                 item {
                     val scope = rememberCoroutineScope()
-                    Text(if (Role.isOwner) tr("تصدير سيرورة عمل «${s.warehouse!!.name}»", "Export "${s.warehouse!!.name}" work log") else tr("إرسال سجل «${s.warehouse!!.name}» لصاحب العمل (ملف محمي برمزه)", "Send "${s.warehouse!!.name}" log to the owner (file protected by owner code)"),
+                    Text(if (Role.isOwner) tr("تصدير سيرورة عمل «${s.warehouse!!.name}»", "Export \"${s.warehouse!!.name}\" work log") else tr("إرسال سجل «${s.warehouse!!.name}» لصاحب العمل (ملف محمي برمزه)", "Send \"${s.warehouse!!.name}\" log to the owner (file protected by owner code)"),
                         fontSize = 13.sp, color = Color.Gray)
                     Spacer(Modifier.height(6.dp))
                     if (Role.isOwner) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -758,7 +758,7 @@ private fun BroodingCard(s: UiState, onRecord: () -> Unit) {
                 Text(tr("المشغول ${fmt(occ)} م من ${fmt(w.length)} م", "Occupied ${fmt(occ)} m of ${fmt(w.length)} m") + if (area > 0) tr(" · ${fmt(Math.round(area).toDouble())} م² · ", " · ${fmt(Math.round(area).toDouble())} m² · ") +
                     tr("${fmt(Math.round(s.remaining / area * 10) / 10.0)} طائر/م²", "${fmt(Math.round(s.remaining / area * 10) / 10.0)} birds/m²") else "", fontWeight = FontWeight.SemiBold)
                 Text(s.expansions.joinToString("  ←  ") { tr("يوم ${it.first}: ${fmt(it.second)} م", "Day ${it.first}: ${fmt(it.second)} m") }, fontSize = 12.sp, color = Color.Gray)
-            } else Text(tr("لم تُسجَّل مساحة التربية بعد. اضغط «توسعة» لتحديد الجزء المشغول.", "Brooding area not recorded yet. Tap "Expand" to set the occupied part."), fontSize = 13.sp, color = Color.Gray)
+            } else Text(tr("لم تُسجَّل مساحة التربية بعد. اضغط «توسعة» لتحديد الجزء المشغول.", "Brooding area not recorded yet. Tap \"Expand\" to set the occupied part."), fontSize = 13.sp, color = Color.Gray)
         }
     }
 }

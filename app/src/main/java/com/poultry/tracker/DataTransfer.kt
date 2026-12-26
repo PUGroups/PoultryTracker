@@ -287,9 +287,9 @@ object DataTransfer {
             val trackKey = w.uid ?: wName
             val (lastInst, lastSeq) = Role.lastImport(trackKey)
             if (lastInst != null && lastInst != inst)
-                warnings += tr("«$wName»: الملف من تثبيت جديد للتطبيق على هاتف العامل، ربما حُذفت البيانات وأُعيد إدخالها. راجع الأرقام.", ""$wName": file from a new app install on the worker phone, data may have been deleted and re-entered. Check the numbers.")
+                warnings += tr("«$wName»: الملف من تثبيت جديد للتطبيق على هاتف العامل، ربما حُذفت البيانات وأُعيد إدخالها. راجع الأرقام.", "\"$wName\": file from a new app install on the worker phone, data may have been deleted and re-entered. Check the numbers.")
             else if (lastInst == inst && seq <= lastSeq)
-                warnings += tr("«$wName»: هذا الملف أقدم من آخر ملف استوردته من نفس الهاتف.", ""$wName": this file is older than the last file imported from the same phone.")
+                warnings += tr("«$wName»: هذا الملف أقدم من آخر ملف استوردته من نفس الهاتف.", "\"$wName\": this file is older than the last file imported from the same phone.")
             Role.saveImport(trackKey, inst, maxOf(seq, if (lastInst == inst) lastSeq else 0))
 
             val cycles = wj.getJSONArray("cycles")
