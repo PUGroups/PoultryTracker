@@ -20,19 +20,19 @@ object Exporter {
             }).append("\r\n")
         }
 
-        row("المستودع", w.name)
-        row("تاريخ التصدير", Dates.format(Dates.todayEpoch()))
-        row("النوع", w.typeLabel, "الطول×العرض×الارتفاع (م)", "${num(w.length)}×${num(w.width)}×${num(w.height)}", "المساحة (م²)", num(w.area))
-        row("مبردات", w.coolers, "مراوح", w.fans, "لمبات LED", w.leds)
+        row(tr("المستودع", "Warehouse"), w.name)
+        row(tr("تاريخ التصدير", "Export date"), Dates.format(Dates.todayEpoch()))
+        row(tr("النوع", "Type"), w.typeLabel, tr("الطول×العرض×الارتفاع (م)", "Length×Width×Height (m)"), "${num(w.length)}×${num(w.width)}×${num(w.height)}", tr("المساحة (م²)", "Area (m²)"), num(w.area))
+        row(tr("مبردات", "Coolers"), w.coolers, tr("مراوح", "Fans"), w.fans, tr("لمبات LED", "LED bulbs"), w.leds)
         row()
 
         for (c in cycles) {
             val days = dao.daysOnce(c.id).associateBy { it.day.dayNumber }
-            row("الدورة", c.name, "البداية", Dates.format(c.startEpochDay), "عدد الكتاكيت", c.initialBirds,
-                "الحالة", if (c.isActive) "جارية" else "مُباعة في ${Dates.format(c.soldEpochDay!!)}")
-            row("اليوم", "التاريخ", "النوع", "العدد في البداية", "الميت", "المتبقي",
-                "الأكل المنتهي (كغ)",
-                "اسطوانات غاز انتهت", "مصروف العامل (دج)", "ملاحظة المصروف", "الأدوية", "ملاحظات اليوم")
+            row(tr("الدورة", "Cycle"), c.name, tr("البداية", "Start"), Dates.format(c.startEpochDay), tr("عدد الكتاكيت", "Chicks count"), c.initialBirds,
+                tr("الحالة", "Status"), if (c.isActive) tr("جارية", "Active") else tr("مُباعة في ${Dates.format(c.soldEpochDay!!)}", "Sold on ${Dates.format(c.soldEpochDay!!)}"))
+            row(tr("اليوم", "Day"), tr("التاريخ", "Date"), tr("النوع", "Type"), tr("العدد في البداية", "Count at start"), tr("الميت", "Dead"), tr("المتبقي", "Remaining"),
+                tr("الأكل المنتهي (كغ)", "Feed used (kg)"),
+                tr("اسطوانات غاز انتهت", "Gas cylinders emptied"), tr("مصروف العامل (دج)", "Worker expense (DA)"), tr("ملاحظة المصروف", "Expense note"), tr("الأدوية", "Medicines"), tr("ملاحظات اليوم", "Day notes"))
 
             var birds = c.initialBirds
             var missing = 0
@@ -56,13 +56,13 @@ object Exporter {
                         }
                     }
                 }
-                val notesTxt = (listOfNotNull(r?.day?.occupiedLength?.takeIf { it > 0 }?.let { "توسعة إلى ${num(it)} م" }) +
+                val notesTxt = (listOfNotNull(r?.day?.occupiedLength?.takeIf { it > 0 }?.let { tr("توسعة إلى ${num(it)} م", "Expansion to ${num(it)} m") }) +
                     (r?.notes?.map { noteText(it) } ?: emptyList())).joinToString(" | ")
                 val meds = r?.meds?.joinToString(" | ") { m ->
                     buildString {
                         append("${m.type.label}: ${m.name}")
-                        if (m.amount > 0) append(" ${num(m.amount)}${m.unit}/${num(m.perLiters)}ل")
-                        if (m.waterLiters > 0) append(" ماء ${num(m.waterLiters)}ل = ${num(m.required)}${m.unit}")
+                        if (m.amount > 0) append(tr(" ${num(m.amount)}${tv(m.unit)}/${num(m.perLiters)}ل", " ${num(m.amount)}${tv(m.unit)}/${num(m.perLiters)}L"))
+                        if (m.waterLiters > 0) append(tr(" ماء ${num(m.waterLiters)}ل = ${num(m.required)}${tv(m.unit)}", " water ${num(m.waterLiters)}L = ${num(m.required)}${tv(m.unit)}"))
                         if (m.dose.isNotBlank()) append(" (${m.dose})")
                     }
                 } ?: ""
@@ -71,57 +71,57 @@ object Exporter {
                     r?.day?.gasCylinders, r?.day?.expense, r?.day?.expenseNote, meds, notesTxt)
             }
             row()
-            row("ملخص الدورة")
+            row(tr("ملخص الدورة", "Cycle summary"))
             days.values.filter { it.day.avgWeight > 0 }.maxByOrNull { it.day.dayNumber }?.let { wr ->
-                row("آخر وزن للعيّنة (غ)", wr.day.avgWeight, "اليوم", wr.day.dayNumber, "المعيار التقريبي (غ)", refWeight(wr.day.dayNumber))
+                row(tr("آخر وزن للعيّنة (غ)", "Last sample weight (g)"), wr.day.avgWeight, tr("اليوم", "Day"), wr.day.dayNumber, tr("المعيار التقريبي (غ)", "Approx. reference (g)"), refWeight(wr.day.dayNumber))
             }
             if (Role.isOwner) {
                 val res = cycleResult(c, days.values, dao.expensesOnce(c.id), w)
-                row("ثمن الكتاكيت", res.chicks, "العلف", res.feed, "الغاز", res.gas, "الأدوية", res.meds)
-                row("النجارة والتبن", res.litter, "مصروف العامل", res.worker, "مصاريف أخرى", res.other)
-                row("الكهرباء (ك.و.س)", num(res.kwh), "ثمن الكهرباء", res.electricity)
-                row("مجموع التكاليف", res.costs, "الربح الصافي", if (c.isActive) "" else res.profit)
+                row(tr("ثمن الكتاكيت", "Chicks cost"), res.chicks, "العلف", res.feed, tr("الغاز", "Gas"), res.gas, tr("الأدوية", "Medicines"), res.meds)
+                row(tr("النجارة والتبن", "Shavings & straw"), res.litter, tr("مصروف العامل", "Worker expense"), res.worker, tr("مصاريف أخرى", "Other expenses"), res.other)
+                row(tr("الكهرباء (ك.و.س)", "Electricity (kWh)"), num(res.kwh), tr("ثمن الكهرباء", "Electricity cost"), res.electricity)
+                row(tr("مجموع التكاليف", "Total costs"), res.costs, tr("الربح الصافي", "Net profit"), if (c.isActive) "" else res.profit)
             }
-            row("إجمالي الميت", dead, "نسبة النفوق %",
+            row(tr("إجمالي الميت", "Total dead"), dead, tr("نسبة النفوق %", "Mortality %"),
                 if (c.initialBirds > 0) num(dead * 100.0 / c.initialBirds) else "")
-            row("إجمالي الأكل المستهلك (كغ)", feed, "الأكل لكل طائر حي (كغ)", if (birds > 0) num(feed / birds) else "")
-            if (!w.cityGas) row("إجمالي اسطوانات الغاز المنتهية", gas)
-            row("إجمالي مصروف العامل (دج)", expense)
-            row("نجارة الحطب (كيس)", litterBags, "ثمن النجارة (دج)", if (Role.isOwner) litterCost else "")
-            row("حالات المرض المسجّلة", sick, "مرات التنظيف", cleanings)
+            row(tr("إجمالي الأكل المستهلك (كغ)", "Total feed used (kg)"), feed, tr("الأكل لكل طائر حي (كغ)", "Feed per live bird (kg)"), if (birds > 0) num(feed / birds) else "")
+            if (!w.cityGas) row(tr("إجمالي اسطوانات الغاز المنتهية", "Total gas cylinders emptied"), gas)
+            row(tr("إجمالي مصروف العامل (دج)", "Total worker expense (DA)"), expense)
+            row(tr("نجارة الحطب (كيس)", "Wood shavings (bags)"), litterBags, tr("ثمن النجارة (دج)", "Shavings cost (DA)"), if (Role.isOwner) litterCost else "")
+            row(tr("حالات المرض المسجّلة", "Recorded disease cases"), sick, tr("مرات التنظيف", "Cleanings"), cleanings)
             if (!c.isActive && Role.isOwner) {
-                row("المُباع", c.soldCount, "مبلغ البيع (دج)", c.soldAmount)
-                row("المتبقي حسب السجل", birds, "المفقود عند البيع (اختفى / أكلته حيوانات)", birds - c.soldCount)
-                row("الصافي بعد مصروف العامل والنجارة (دج)", c.soldAmount - expense - litterCost)
+                row(tr("المُباع", "Sold"), c.soldCount, tr("مبلغ البيع (دج)", "Sale amount (DA)"), c.soldAmount)
+                row(tr("المتبقي حسب السجل", "Remaining per records"), birds, tr("المفقود عند البيع (اختفى / أكلته حيوانات)", "Missing at sale (disappeared / eaten by animals)"), birds - c.soldCount)
+                row(tr("الصافي بعد مصروف العامل والنجارة (دج)", "Net after worker expense and shavings (DA)"), c.soldAmount - expense - litterCost)
             }
             row(); row()
         }
 
         // سجل التوصيلات والمخزون الحالي
         val dels = dao.deliveriesOnce(w.id)
-        row("سجل التوصيلات")
-        row("التاريخ", "النوع", "الصنف", "الكمية", "الوحدة", "الثمن (دج)", "ملاحظة")
-        dels.forEach { dl -> row(Dates.format(dl.epochDay), dl.kind.label, dl.itemName, dl.quantity, dl.unit, if (Role.isOwner) dl.price else "", dl.note) }
+        row(tr("سجل التوصيلات", "Deliveries log"))
+        row(tr("التاريخ", "Date"), tr("النوع", "Type"), tr("الصنف", "Item"), tr("الكمية", "Quantity"), tr("الوحدة", "Unit"), tr("الثمن (دج)", "Price (DA)"), tr("ملاحظة", "Note"))
+        dels.forEach { dl -> row(Dates.format(dl.epochDay), dl.kind.label, tv(dl.itemName), dl.quantity, dl.unit, if (Role.isOwner) dl.price else "", dl.note) }
         row()
-        row("ملخص التوصيلات")
-        dels.groupBy { it.kind to it.itemName.trim().lowercase() }.forEach { (_, all) ->
+        row(tr("ملخص التوصيلات", "Deliveries summary"))
+        dels.groupBy { it.kind to tv(it.itemName).trim().lowercase() }.forEach { (_, all) ->
             val ds = all.filter { it.quantity > 0 }; val sh = all.filter { it.quantity < 0 }.sumOf { -it.quantity }
-            row(all.first().itemName, "${num(ds.sumOf { it.quantity })} ${all.first().unit}", "عدد الدفعات", ds.size,
-                "إجمالي الثمن (دج)", if (Role.isOwner) ds.sumOf { it.price } else "", "الناقص", if (sh > 0) "${num(sh)} ${all.first().unit}" else "")
+            row(tv(all.first().itemName), "${num(ds.sumOf { it.quantity })} ${tv(all.first().unit)}", tr("عدد الدفعات", "Batches"), ds.size,
+                tr("إجمالي الثمن (دج)", "Total price (DA)"), if (Role.isOwner) ds.sumOf { it.price } else "", tr("الناقص", "Shortage"), if (sh > 0) "${num(sh)} ${tv(all.first().unit)}" else "")
         }
         row()
         val allDays = cycles.flatMap { dao.daysOnce(it.id) }
-        row("المخزون الحالي")
-        row("العلف (كغ)", dels.filter { it.kind == StockKind.FEED }.sumOf { it.quantity } - allDays.sumOf { it.day.feedConsumed })
-        if (!w.cityGas) row("اسطوانات الغاز الممتلئة",
+        row(tr("المخزون الحالي", "Current stock"))
+        row(tr("العلف (كغ)", "Feed (kg)"), dels.filter { it.kind == StockKind.FEED }.sumOf { it.quantity } - allDays.sumOf { it.day.feedConsumed })
+        if (!w.cityGas) row(tr("اسطوانات الغاز الممتلئة", "Full gas cylinders"),
             dels.filter { it.kind == StockKind.GAS }.sumOf { it.quantity } - allDays.sumOf { it.day.gasCylinders })
         listOf(StockKind.LITTER to NoteKind.LITTER, StockKind.STRAW to NoteKind.STRAW).forEach { (k, nk) ->
             val got = dels.filter { it.kind == k }.sumOf { it.quantity }
-            if (got > 0) row("${k.label} (${k.unit})", got - allDays.flatMap { it.notes }.filter { it.kind == nk }.sumOf { it.count })
+            if (got > 0) row("${k.label} (${tv(k.unit)})", got - allDays.flatMap { it.notes }.filter { it.kind == nk }.sumOf { it.count })
         }
-        dels.filter { it.kind == StockKind.MEDICINE }.groupBy { it.itemName.trim().lowercase() }.forEach { (k, ds) ->
+        dels.filter { it.kind == StockKind.MEDICINE }.groupBy { tv(it.itemName).trim().lowercase() }.forEach { (k, ds) ->
             val used = allDays.flatMap { it.meds }.filter { it.name.trim().lowercase() == k }.sumOf { it.consumed }
-            row(ds.first().itemName, "${num(ds.sumOf { it.quantity } - used)} ${ds.first().unit}")
+            row(tv(ds.first().itemName), "${num(ds.sumOf { it.quantity } - used)} ${tv(ds.first().unit)}")
         }
 
         val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
@@ -133,10 +133,10 @@ object Exporter {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/csv"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "سجل المستودع: ${w.name}")
+            putExtra(Intent.EXTRA_SUBJECT, tr("سجل المستودع: ${w.name}", "Warehouse log: ${w.name}"))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        ctx.startActivity(Intent.createChooser(send, "تصدير سجل ${w.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(Intent.createChooser(send, tr("تصدير سجل ${w.name}", "Export log ${w.name}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun num(x: Double) =

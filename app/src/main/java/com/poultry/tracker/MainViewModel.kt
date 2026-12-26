@@ -62,7 +62,7 @@ fun cycleResult(c: Cycle, recs: Collection<DayWithMeds>, expenses: List<Expense>
         litter = cost(StockKind.LITTER, "", litter) + cost(StockKind.STRAW, "", straw),
         worker = recs.sumOf { it.day.expense },
         other = expenses.sumOf { it.amount },
-        missingPrices = (missing + if (kwh > 0 && Settings.kwhPrice <= 0) listOf("الكهرباء") else emptyList()).distinct(),
+        missingPrices = (missing + if (kwh > 0 && Settings.kwhPrice <= 0) listOf(tr("الكهرباء", "Electricity")) else emptyList()).distinct(),
         kwh = kwh, electricity = kwh * Settings.kwhPrice)
 }
 
@@ -137,7 +137,7 @@ fun buildStock(w: Warehouse, c: Cycle?, allDays: List<DayWithMeds>, dels: List<D
 
     if (!w.cityGas) {
         val gasUsedNow = current.sumOf { it.day.gasCylinders }
-        lines += StockLine(StockKind.GAS, "اسطوانات الغاز", "اسطوانة",
+        lines += StockLine(StockKind.GAS, tr("اسطوانات الغاز", "Gas cylinders"), "اسطوانة",
             dels.filter { it.kind == StockKind.GAS }.sumOf { it.quantity },
             allDays.sumOf { it.day.gasCylinders }.toDouble(),
             if (c != null && c.isActive && gasUsedNow > 0) gasUsedNow.toDouble() / c.age else null)

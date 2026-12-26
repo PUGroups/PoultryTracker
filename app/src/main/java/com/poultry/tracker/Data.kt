@@ -24,6 +24,7 @@ object Role {
             prefs!!.edit().putString("installId", java.util.UUID.randomUUID().toString()).apply()
         Prices.init(ctx)
         Settings.init(ctx)
+        Lang.init(ctx)
     }
 
     // ---- مفتاح المزرعة: مشتق من رمز صاحب العمل، نفس الرمز = نفس المفتاح على كل الهواتف ----
@@ -86,10 +87,28 @@ object Prices {
         }
     }
     fun unitLabel(k: StockKind) = when (k) {
-        StockKind.FEED -> "دج / كيس 50 كغ"; StockKind.GAS -> "دج / اسطوانة"; StockKind.MEDICINE -> "دج / 1000 غ أو مل"
-        StockKind.LITTER -> "دج / كيس"; StockKind.STRAW -> "دج / قطعة"
+        StockKind.FEED -> tr("دج / كيس 50 كغ", "DA / 50 kg bag"); StockKind.GAS -> tr("دج / اسطوانة", "DA / cylinder"); StockKind.MEDICINE -> tr("دج / 1000 غ أو مل", "DA / 1000 g or ml")
+        StockKind.LITTER -> tr("دج / كيس", "DA / bag"); StockKind.STRAW -> tr("دج / قطعة", "DA / piece")
     }
 }
+
+/** اللغة: العربية أو الإنجليزية، تتبدل من الشريط العلوي */
+object Lang {
+    var en by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    private var prefs: android.content.SharedPreferences? = null
+    fun init(ctx: Context) { prefs = ctx.getSharedPreferences("lang", Context.MODE_PRIVATE); en = prefs!!.getBoolean("en", false) }
+    fun toggle() { en = !en; prefs?.edit()?.putBoolean("en", en)?.apply() }
+}
+
+/** نص بلغتين */
+fun tr(ar: String, en: String) = if (Lang.en) en else ar
+
+/** ترجمة القيم المحفوظة بالعربية (الوحدات وأسماء الأصناف) عند العرض فقط */
+private val STORED = mapOf("العلف" to "Feed", "كغ" to "kg", "اسطوانة" to "cylinder", "غ" to "g", "مل" to "ml",
+    "كيس" to "bag", "قطعة" to "piece", "اسطوانة غاز" to "Gas cylinder", "نجارة الحطب" to "Wood shavings",
+    "التبن" to "Straw", "اسطوانات الغاز" to "Gas cylinders")
+fun tv(s: String) = if (Lang.en) STORED[s.trim()] ?: s else s
 
 /** أدوات التاريخ: نعمل بـ "رقم اليوم منذ 1970" لتفادي مشاكل المناطق الزمنية */
 object Dates {
@@ -128,7 +147,7 @@ data class Warehouse(
     /** طول كل مرحلة من مراحل التوسعة */
     fun stageLength(k: Int) = length * k / stages
     val isArched get() = buildType == 1
-    val typeLabel get() = if (isArched) "بيت بلاستيكي مقوس" else "مستودع مبني"
+    val typeLabel get() = if (isArched) tr("بيت بلاستيكي مقوس", "Arched plastic house") else tr("مستودع مبني", "Building")
     val area get() = length * width
     /** الحجم: مقطع البيت المقوس نصف قطع ناقص (العرض والارتفاع)، والمبني متوازي مستطيلات */
     val volume get() = if (isArched) Math.PI * (width / 2) * height / 2 * length else length * width * height
@@ -139,9 +158,13 @@ data class Warehouse(
 }
 
 /** أنواع المخزون التي تصل على دفعات */
-enum class StockKind(val label: String, val short: String, val unit: String) {
-    FEED("العلف", "علف", "كغ"), GAS("اسطوانات الغاز", "غاز", "اسطوانة"), MEDICINE("الدواء", "دواء", "غ"),
-    LITTER("نجارة الحطب", "نجارة", "كيس"), STRAW("التبن", "تبن", "قطعة")
+enum class StockKind(val arLabel: String, private val enLabel: String, private val arShort: String, private val enShort: String,
+                     val unit: String /* الوحدة المحفوظة (لا تُترجم) */) {
+    FEED("العلف", "Feed", "علف", "Feed", "كغ"), GAS("اسطوانات الغاز", "Gas cylinders", "غاز", "Gas", "اسطوانة"),
+    MEDICINE("الدواء", "Medicine", "دواء", "Medicine", "غ"),
+    LITTER("نجارة الحطب", "Wood shavings", "نجارة", "Shavings", "كيس"), STRAW("التبن", "Straw", "تبن", "Straw", "قطعة");
+    val label get() = tr(arLabel, enLabel)
+    val short get() = tr(arShort, enShort)
 }
 
 /** توصيل دفعة (علف، غاز، دواء) — المخزون للمستودع وينتقل الباقي بين الدورات */
@@ -218,7 +241,10 @@ data class DayRecord(
     val feedRemaining get() = feedTotal - feedConsumed
 }
 
-enum class MedType(val label: String) { VACCINE("لقاح (فكسين)"), TREATMENT("دواء علاجي") }
+enum class MedType(private val ar: String, private val en: String) {
+    VACCINE("لقاح (فكسين)", "Vaccine"), TREATMENT("دواء علاجي", "Treatment");
+    val label get() = tr(ar, en)
+}
 
 @Entity(
     tableName = "medicines",
@@ -244,13 +270,15 @@ data class Medicine(
 }
 
 /** أنواع ملاحظات اليوم */
-enum class NoteKind(val label: String) {
-    DISEASE("مرض"), OBSERVATION("ملاحظة على الطيور"), CLEANING("تنظيف"), LITTER("نجارة الحطب"), STRAW("التبن")
+enum class NoteKind(private val ar: String, private val en: String) {
+    DISEASE("مرض", "Disease"), OBSERVATION("ملاحظة على الطيور", "Bird observation"), CLEANING("تنظيف", "Cleaning"),
+    LITTER("نجارة الحطب", "Wood shavings"), STRAW("التبن", "Straw");
+    val label get() = tr(ar, en)
 }
 
-val DISEASES = listOf("نيوكاسل", "كوكسيديا", "غامبورو", "التهاب الشعب الهوائية", "زكام تنفسي (CRD)",
-    "إسهال", "كوليرا الطيور", "التهاب الأمعاء", "كساح / ضعف الأرجل", "إجهاد حراري")
-val CLEANING_TYPES = listOf("تنظيف المشارب", "تنظيف المعالف", "تعقيم", "تهوية", "إزالة الفرشة المبللة", "تنظيف شامل")
+val DISEASES get() = listOf(tr("نيوكاسل", "Newcastle"), tr("كوكسيديا", "Coccidiosis"), tr("غامبورو", "Gumboro"), tr("التهاب الشعب الهوائية", "Infectious bronchitis"), tr("زكام تنفسي (CRD)", "Respiratory (CRD)"),
+    tr("إسهال", "Diarrhea"), tr("كوليرا الطيور", "Fowl cholera"), tr("التهاب الأمعاء", "Enteritis"), tr("كساح / ضعف الأرجل", "Rickets / leg weakness"), tr("إجهاد حراري", "Heat stress"))
+val CLEANING_TYPES get() = listOf(tr("تنظيف المشارب", "Drinkers cleaning"), tr("تنظيف المعالف", "Feeders cleaning"), tr("تعقيم", "Disinfection"), tr("تهوية", "Ventilation"), tr("إزالة الفرشة المبللة", "Wet litter removal"), tr("تنظيف شامل", "Full cleaning"))
 
 /** ملاحظة يومية: مرض، ملاحظة على الطيور، تنظيف، أو إضافة نجارة */
 @Entity(
@@ -339,7 +367,7 @@ data class Expense(
     val title: String,
     val amount: Double
 )
-fun birdLabel(dayNumber: Int) = if (dayNumber <= 21) "كتاكيت" else "دجاج"
+fun birdLabel(dayNumber: Int) = if (dayNumber <= 21) tr("كتاكيت", "Chicks") else tr("دجاج", "Chickens")
 
 class Converters {
     @TypeConverter fun fromType(t: MedType) = t.name

@@ -24,7 +24,7 @@ object PdfReport {
         wv.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String?) {
                 val pm = activity.getSystemService(Context.PRINT_SERVICE) as PrintManager
-                val name = "تقرير ${w.name} ${Dates.format(Dates.todayEpoch())}"
+                val name = tr("تقرير ${w.name} ${Dates.format(Dates.todayEpoch())}", "Report ${w.name} ${Dates.format(Dates.todayEpoch())}")
                 pm.print(name, view.createPrintDocumentAdapter(name),
                     PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build())
             }
@@ -89,7 +89,7 @@ object PdfReport {
             """<rect x="${x + bw * .15}" y="${h - pad - bh}" width="${bw * .7}" height="$bh" rx="${(bw * .2).coerceAtMost(4.0)}" fill="$color"/>$label"""
         }.joinToString("")
         return """<div class="chart"><div class="ch-title">${icon(iconPath, color, 18)}<span>$title</span>
-            <span class="muted">الأقصى: ${n(max)}</span></div>
+            <span class="muted">${tr("الأقصى: ", "Max: ")}${n(max)}</span></div>
             <svg viewBox="0 0 $wTot $h" width="100%"><line x1="$pad" y1="${h - pad}" x2="${wTot - pad}" y2="${h - pad}" stroke="#E5E7EB"/>$bars</svg></div>"""
     }
 
@@ -104,7 +104,7 @@ object PdfReport {
         val allDays = cycles.flatMap { dao.daysOnce(it.id) }
         val sb = StringBuilder()
 
-        sb.append("""<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
+        sb.append("""<!DOCTYPE html><html dir="${if (Lang.en) "ltr" else "rtl"}" lang="${if (Lang.en) "en" else "ar"}"><head><meta charset="utf-8">
 <style>
 @page { size: A4; margin: 14mm 12mm; }
 * { box-sizing: border-box; }
@@ -132,7 +132,7 @@ th:first-child { border-start-start-radius:10px; } th:last-child { border-start-
 td { padding:6px 5px; border-bottom:1px solid #F3EDE2; text-align:center; vertical-align:top; }
 tr:nth-child(even) td { background:#FFFBF2; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
 tr { break-inside:avoid; }
-td.txt { text-align:right; }
+td.txt { text-align:start; }
 .vac td { background:#F5F3FF !important; }
 .chip { display:inline-flex; align-items:center; gap:3px; padding:2px 7px; border-radius:99px; margin:1px; font-size:10px;
         -webkit-print-color-adjust:exact; print-color-adjust:exact; }
@@ -142,33 +142,33 @@ td.txt { text-align:right; }
 
         // ---- الغلاف ----
         sb.append("""<div class="hero">$LOGO<div><h1>${esc(w.name)}</h1>
-            <div class="sub">تقرير سيرورة العمل · ${Dates.format(Dates.todayEpoch())} · ${if (w.cityGas) "غاز المدينة" else "اسطوانات غاز"}</div>
-            ${if (w.area > 0) "<div class=\"sub\">${w.typeLabel} · ${n(w.length)}×${n(w.width)}×${n(w.height)} م · ${n(Math.round(w.area).toDouble())} م²" +
-                (if (w.coolers > 0) " · ${w.coolers} مبرد" else "") + (if (w.fans > 0) " · ${w.fans} مروحة" else "") +
-                (if (w.leds > 0) " · ${w.leds} لمبة LED" else "") + "</div>" else ""}</div>
-            <div class="pill">${cycles.size} دورة</div></div>""")
+            <div class="sub">${tr("تقرير سيرورة العمل", "Work log report")} · ${Dates.format(Dates.todayEpoch())} · ${if (w.cityGas) tr("غاز المدينة", "City gas") else tr("اسطوانات غاز", "Gas cylinders")}</div>
+            ${if (w.area > 0) tr("<div class=\"sub\">${w.typeLabel} · ${n(w.length)}×${n(w.width)}×${n(w.height)} م · ${n(Math.round(w.area).toDouble())} م²", "<div class=\"sub\">${w.typeLabel} · ${n(w.length)}×${n(w.width)}×${n(w.height)} m · ${n(Math.round(w.area).toDouble())} m²") +
+                (if (w.coolers > 0) tr(" · ${w.coolers} مبرد", " · ${w.coolers} coolers") else "") + (if (w.fans > 0) tr(" · ${w.fans} مروحة", " · ${w.fans} fans") else "") +
+                (if (w.leds > 0) tr(" · ${w.leds} لمبة LED", " · ${w.leds} LED bulbs") else "") + "</div>" else ""}</div>
+            <div class="pill">${cycles.size} ${tr("دورة", "cycles")}</div></div>""")
 
         // ---- المخزون الحالي ----
-        sb.append("""<h2>${icon(I_BOX, BROWN)} المخزون الحالي</h2><div class="grid">""")
+        sb.append("""<h2>${icon(I_BOX, BROWN)} ${tr("المخزون الحالي", "Current stock")}</h2><div class="grid">""")
         val feedStock = dels.filter { it.kind == StockKind.FEED }.sumOf { it.quantity } - allDays.sumOf { it.day.feedConsumed }
-        sb.append(kpi(I_GRASS, AMBER, "العلف", "${n(feedStock / FeedUnit.BAG.kg)} كيس", "${n(feedStock)} كغ"))
+        sb.append(kpi(I_GRASS, AMBER, "العلف", tr("${n(feedStock / FeedUnit.BAG.kg)} كيس", "${n(feedStock / FeedUnit.BAG.kg)} bags"), tr("${n(feedStock)} كغ", "${n(feedStock)} kg")))
         if (!w.cityGas) {
             val g = dels.filter { it.kind == StockKind.GAS }.sumOf { it.quantity } - allDays.sumOf { it.day.gasCylinders }
-            sb.append(kpi(I_FIRE, ORANGE, "اسطوانات ممتلئة", n(g)))
+            sb.append(kpi(I_FIRE, ORANGE, tr("اسطوانات ممتلئة", "Full cylinders"), n(g)))
         }
         listOf(StockKind.LITTER to NoteKind.LITTER, StockKind.STRAW to NoteKind.STRAW).forEach { (k, nk) ->
             val got = dels.filter { it.kind == k }.sumOf { it.quantity }
             if (got > 0) {
                 val left = got - allDays.flatMap { it.notes }.filter { it.kind == nk }.sumOf { it.count }
                 val (p, col) = sk(k)
-                sb.append(kpi(p, col, k.label, "${n(left)} ${k.unit}", if (left <= 0) "نفد" else ""))
+                sb.append(kpi(p, col, k.label, "${n(left)} ${tv(k.unit)}", if (left <= 0) tr("نفد", "Out") else ""))
             }
         }
-        dels.filter { it.kind == StockKind.MEDICINE }.groupBy { it.itemName.trim().lowercase() }.forEach { (k, ds) ->
+        dels.filter { it.kind == StockKind.MEDICINE }.groupBy { tv(it.itemName).trim().lowercase() }.forEach { (k, ds) ->
             val used = allDays.flatMap { it.meds }.filter { it.name.trim().lowercase() == k }.sumOf { it.consumed }
             val left = ds.sumOf { it.quantity } - used
-            sb.append(kpi(I_PILL, PURPLE, esc(ds.first().itemName), "${n(left)} ${ds.first().unit}",
-                if (left <= 0) "نفد" else ""))
+            sb.append(kpi(I_PILL, PURPLE, esc(tv(ds.first().itemName)), "${n(left)} ${tv(ds.first().unit)}",
+                if (left <= 0) tr("نفد", "Out") else ""))
         }
         sb.append("</div>")
 
@@ -188,62 +188,62 @@ td.txt { text-align:right; }
             val mort = if (c.initialBirds > 0) dead * 100.0 / c.initialBirds else 0.0
 
             sb.append("""<div class="cycle"><h2>${icon(I_BIRD, AMBER)} ${esc(c.name)}</h2>
-              <div class="cyc-head"><div><b>البداية:</b> ${Dates.format(c.startEpochDay)} &nbsp;·&nbsp; <b>العمر:</b> ${c.age} يوم
+              <div class="cyc-head"><div><b>${tr("البداية:", "Start:")}</b> ${Dates.format(c.startEpochDay)} &nbsp;·&nbsp; <b>${tr("العمر:", "Age:")}</b> ${c.age} ${tr("يوم", "days")}
               &nbsp;·&nbsp; <b>${birdLabel(c.age)}</b></div>
-              <span class="tag" style="background:${if (c.isActive) GREEN else BLUE}">${if (c.isActive) "جارية" else "مُباعة ${Dates.format(c.soldEpochDay!!)}"}</span></div>
+              <span class="tag" style="background:${if (c.isActive) GREEN else BLUE}">${if (c.isActive) tr("جارية", "Active") else tr("مُباعة ${Dates.format(c.soldEpochDay!!)}", "Sold ${Dates.format(c.soldEpochDay!!)}")}</span></div>
               <div class="grid">""")
-            sb.append(kpi(I_BIRD, GREEN, "حيّة من ${c.initialBirds}", "$alive"))
-            sb.append(kpi(I_HEART, RED, "الميت", "$dead", "نفوق ${n(Math.round(mort * 10) / 10.0)}%"))
-            if (!c.isActive && Role.isOwner && alive != c.soldCount) sb.append(kpi(I_BIRD, RED, "المفقود عند البيع",
-                if (alive > c.soldCount) "${alive - c.soldCount} طائر" else "زيادة ${c.soldCount - alive}", "المتبقي حسب السجل $alive"))
-            sb.append(kpi(I_GRASS, AMBER, "علف مستهلك", "${n(Math.round(feed / FeedUnit.BAG.kg * 10) / 10.0)} كيس",
-                if (alive > 0) "${n(Math.round(feed / alive * 100) / 100.0)} كغ/طائر" else ""))
-            if (!w.cityGas) sb.append(kpi(I_FIRE, ORANGE, "اسطوانات غاز", "$gas"))
-            sb.append(kpi(I_MONEY, GREEN, "مصروف العامل", "${n(expense)} دج"))
-            sb.append(kpi(I_TREE, WOOD, "نجارة الحطب", "${litter.sumOf { it.count }} كيس",
-                if (litter.sumOf { it.amount } > 0 && Role.isOwner) "${n(litter.sumOf { it.amount })} دج" else ""))
+            sb.append(kpi(I_BIRD, GREEN, tr("حيّة من ${c.initialBirds}", "Alive of ${c.initialBirds}"), "$alive"))
+            sb.append(kpi(I_HEART, RED, tr("الميت", "Dead"), "$dead", tr("نفوق ${n(Math.round(mort * 10) / 10.0)}%", "Mortality ${n(Math.round(mort * 10) / 10.0)}%")))
+            if (!c.isActive && Role.isOwner && alive != c.soldCount) sb.append(kpi(I_BIRD, RED, tr("المفقود عند البيع", "Missing at sale"),
+                if (alive > c.soldCount) tr("${alive - c.soldCount} طائر", "${alive - c.soldCount} birds") else tr("زيادة ${c.soldCount - alive}", "Surplus ${c.soldCount - alive}"), tr("المتبقي حسب السجل $alive", "Remaining per records $alive")))
+            sb.append(kpi(I_GRASS, AMBER, tr("علف مستهلك", "Feed used"), tr("${n(Math.round(feed / FeedUnit.BAG.kg * 10) / 10.0)} كيس", "${n(Math.round(feed / FeedUnit.BAG.kg * 10) / 10.0)} bags"),
+                if (alive > 0) tr("${n(Math.round(feed / alive * 100) / 100.0)} كغ/طائر", "${n(Math.round(feed / alive * 100) / 100.0)} kg/bird") else ""))
+            if (!w.cityGas) sb.append(kpi(I_FIRE, ORANGE, tr("اسطوانات غاز", "Gas cylinders"), "$gas"))
+            sb.append(kpi(I_MONEY, GREEN, tr("مصروف العامل", "Worker expense"), tr("${n(expense)} دج", "${n(expense)} DA")))
+            sb.append(kpi(I_TREE, WOOD, tr("نجارة الحطب", "Wood shavings"), tr("${litter.sumOf { it.count }} كيس", "${litter.sumOf { it.count }} bags"),
+                if (litter.sumOf { it.amount } > 0 && Role.isOwner) tr("${n(litter.sumOf { it.amount })} دج", "${n(litter.sumOf { it.amount })} DA") else ""))
             val straw = notes.filter { it.kind == NoteKind.STRAW }.sumOf { it.count }
-            if (straw > 0) sb.append(kpi(I_GRASS, STRAW, "التبن", "$straw قطعة"))
-            sb.append(kpi(I_VIRUS, RED, "حالات مرض", "$sick"))
+            if (straw > 0) sb.append(kpi(I_GRASS, STRAW, tr("التبن", "Straw"), tr("$straw قطعة", "$straw pieces")))
+            sb.append(kpi(I_VIRUS, RED, tr("حالات مرض", "Disease cases"), "$sick"))
             recs.filter { it.day.avgWeight > 0 }.maxByOrNull { it.day.dayNumber }?.let { wr ->
                 val dN = wr.day.dayNumber
                 val aliveAt = c.initialBirds - recs.filter { it.day.dayNumber <= dN }.sumOf { it.day.dead + it.day.missing }
                 val feedAt = recs.filter { it.day.dayNumber <= dN }.sumOf { it.day.feedConsumed }
                 val meat = aliveAt * wr.day.avgWeight / 1000.0
-                sb.append(kpi(I_BIRD, BLUE, "الوزن (يوم $dN) · المعيار ${refWeight(dN)} غ", "${wr.day.avgWeight} غ",
+                sb.append(kpi(I_BIRD, BLUE, tr("الوزن (يوم $dN) · المعيار ${refWeight(dN)} غ", "Weight (day $dN) · reference ${refWeight(dN)} g"), tr("${wr.day.avgWeight} غ", "${wr.day.avgWeight} g"),
                     if (meat > 0 && feedAt > 0) "FCR ${n(Math.round(feedAt / meat * 100) / 100.0)}" else ""))
             }
-            if (!c.isActive && Role.isOwner) sb.append(kpi(I_MONEY, BLUE, "بيع ${c.soldCount}", "${n(c.soldAmount)} دج",
-                "الصافي ${n(c.soldAmount - expense - litter.sumOf { it.amount })} دج"))
+            if (!c.isActive && Role.isOwner) sb.append(kpi(I_MONEY, BLUE, tr("بيع ${c.soldCount}", "Sold ${c.soldCount}"), tr("${n(c.soldAmount)} دج", "${n(c.soldAmount)} DA"),
+                tr("الصافي ${n(c.soldAmount - expense - litter.sumOf { it.amount })} دج", "Net ${n(c.soldAmount - expense - litter.sumOf { it.amount })} DA")))
             sb.append("</div>")
 
             // نتيجة الدورة (صاحب العمل)
             if (Role.isOwner) {
                 val res = cycleResult(c, recs, dao.expensesOnce(c.id), w)
-                sb.append("""<div class="chart"><div class="ch-title">${icon(I_MONEY, BLUE, 18)}<span>${if (c.isActive) "التكاليف حتى الآن" else "نتيجة الدورة"}</span></div><table>""")
-                fun r(l: String, v: Double) = sb.append("<tr><td class=\"txt\">$l</td><td>${n(Math.round(v).toDouble())} دج</td></tr>")
-                r("الكتاكيت", res.chicks); r("العلف", res.feed); if (!w.cityGas) r("الغاز", res.gas); r("الأدوية", res.meds)
-                r("النجارة والتبن", res.litter)
-                if (res.kwh > 0) r("الكهرباء (${n(Math.round(res.kwh).toDouble())} ك.و.س)", res.electricity)
-                r("مصروف العامل", res.worker)
+                sb.append("""<div class="chart"><div class="ch-title">${icon(I_MONEY, BLUE, 18)}<span>${if (c.isActive) tr("التكاليف حتى الآن", "Costs so far") else tr("نتيجة الدورة", "Cycle result")}</span></div><table>""")
+                fun r(l: String, v: Double) = sb.append(tr("<tr><td class=\"txt\">$l</td><td>${n(Math.round(v).toDouble())} دج</td></tr>", "<tr><td class=\"txt\">$l</td><td>${n(Math.round(v).toDouble())} DA</td></tr>"))
+                r(tr("الكتاكيت", "Chicks"), res.chicks); r("العلف", res.feed); if (!w.cityGas) r(tr("الغاز", "Gas"), res.gas); r(tr("الأدوية", "Medicines"), res.meds)
+                r(tr("النجارة والتبن", "Shavings & straw"), res.litter)
+                if (res.kwh > 0) r(tr("الكهرباء (${n(Math.round(res.kwh).toDouble())} ك.و.س)", "Electricity (${n(Math.round(res.kwh).toDouble())} kWh)"), res.electricity)
+                r(tr("مصروف العامل", "Worker expense"), res.worker)
                 dao.expensesOnce(c.id).forEach { r(esc(it.title), it.amount) }
-                sb.append("<tr><td class=\"txt\"><b>مجموع التكاليف</b></td><td><b>${n(Math.round(res.costs).toDouble())} دج</b></td></tr>")
+                sb.append(tr("<tr><td class=\"txt\"><b>مجموع التكاليف</b></td><td><b>${n(Math.round(res.costs).toDouble())} دج</b></td></tr>", "<tr><td class=\"txt\"><b>Total costs</b></td><td><b>${n(Math.round(res.costs).toDouble())} DA</b></td></tr>"))
                 if (!c.isActive) {
-                    r("مبلغ البيع", res.income)
+                    r(tr("مبلغ البيع", "Sale amount"), res.income)
                     val col = if (res.profit >= 0) GREEN else RED
-                    sb.append("<tr><td class=\"txt\" style=\"color:$col\"><b>${if (res.profit >= 0) "الربح الصافي" else "الخسارة"}</b></td><td style=\"color:$col\"><b>${n(Math.round(kotlin.math.abs(res.profit)).toDouble())} دج</b></td></tr>")
+                    sb.append(tr("<tr><td class=\"txt\" style=\"color:$col\"><b>${if (res.profit >= 0) "الربح الصافي" else "الخسارة"}</b></td><td style=\"color:$col\"><b>${n(Math.round(kotlin.math.abs(res.profit)).toDouble())} دج</b></td></tr>", "<tr><td class=\"txt\" style=\"color:$col\"><b>${if (res.profit >= 0) "Net profit" else "Loss"}</b></td><td style=\"color:$col\"><b>${n(Math.round(kotlin.math.abs(res.profit)).toDouble())} DA</b></td></tr>"))
                 }
                 sb.append("</table></div>")
             }
 
             // رسوم بيانية
             val range = 1..c.age
-            sb.append(barChart(range.map { (days[it]?.day?.dead ?: 0).toDouble() }, RED, "الوفيات اليومية", I_HEART))
-            sb.append(barChart(range.map { days[it]?.day?.feedConsumed ?: 0.0 }, AMBER, "استهلاك العلف اليومي (كغ)", I_GRASS))
+            sb.append(barChart(range.map { (days[it]?.day?.dead ?: 0).toDouble() }, RED, tr("الوفيات اليومية", "Daily deaths"), I_HEART))
+            sb.append(barChart(range.map { days[it]?.day?.feedConsumed ?: 0.0 }, AMBER, tr("استهلاك العلف اليومي (كغ)", "Daily feed consumption (kg)"), I_GRASS))
 
             // جدول يومي
-            sb.append("""<table><tr><th>اليوم</th><th>التاريخ</th><th>العدد</th><th>الميت</th><th>المتبقي</th>
-                <th>علف (كغ)</th>${if (!w.cityGas) "<th>غاز</th>" else ""}<th>مصروف</th><th>الأدوية والملاحظات</th></tr>""")
+            sb.append("""<table><tr><th>${tr("اليوم", "Day")}</th><th>${tr("التاريخ", "Date")}</th><th>${tr("العدد", "Count")}</th><th>${tr("الميت", "Dead")}</th><th>${tr("المتبقي", "Remaining")}</th>
+                <th>${tr("علف (كغ)", "Feed (kg)")}</th>${if (!w.cityGas) tr("<th>غاز</th>", "<th>Gas</th>") else ""}<th>${tr("مصروف", "Expense")}</th><th>${tr("الأدوية والملاحظات", "Medicines & notes")}</th></tr>""")
             var birds = c.initialBirds
             for (d in range) {
                 val r = days[d]
@@ -251,15 +251,15 @@ td.txt { text-align:right; }
                 birds -= (r?.day?.dead ?: 0) + (r?.day?.missing ?: 0)
                 if (r == null) {
                     sb.append("""<tr${if (d in VACCINE_DAYS) " class=\"vac\"" else ""}><td><b>$d</b></td><td>${Dates.format(c.startEpochDay + d - 1)}</td>
-                        <td>$start</td><td colspan="${if (w.cityGas) 5 else 6}" class="txt" style="color:#9CA3AF">لم يُسجّل${if (d in VACCINE_DAYS) " — يوم الفكسين" else ""}</td></tr>""")
+                        <td>$start</td><td colspan="${if (w.cityGas) 5 else 6}" class="txt" style="color:#9CA3AF">${tr("لم يُسجّل", "Not recorded")}${if (d in VACCINE_DAYS) tr(" — يوم الفكسين", " — vaccine day") else ""}</td></tr>""")
                     continue
                 }
                 val chips = StringBuilder()
                 r.meds.forEach { m ->
                     val col = PURPLE
                     chips.append("""<span class="chip" style="background:${col}1A;color:$col">${icon(if (m.type == MedType.VACCINE) I_VACCINE else I_PILL, col, 11)}${esc(m.name)}""")
-                    if (m.amount > 0) chips.append(" ${n(m.amount)}${m.unit}/${n(m.perLiters)}ل")
-                    if (m.waterLiters > 0) chips.append(" ← ${n(m.required)}${m.unit}")
+                    if (m.amount > 0) chips.append(tr(" ${n(m.amount)}${tv(m.unit)}/${n(m.perLiters)}ل", " ${n(m.amount)}${tv(m.unit)}/${n(m.perLiters)}L"))
+                    if (m.waterLiters > 0) chips.append(" ← ${n(m.required)}${tv(m.unit)}")
                     chips.append("</span>")
                 }
                 r.notes.forEach { nt ->
@@ -269,7 +269,7 @@ td.txt { text-align:right; }
                     }
                     chips.append("""<span class="chip" style="background:${col}1A;color:$col">${icon(p, col, 11)}${esc(noteText(nt))}</span>""")
                 }
-                if (r.day.occupiedLength > 0) chips.append("""<span class="chip" style="background:${BROWN}1A;color:$BROWN">${icon(I_BOX, BROWN, 11)}توسعة إلى ${n(r.day.occupiedLength)} م</span>""")
+                if (r.day.occupiedLength > 0) chips.append("""<span class="chip" style="background:${BROWN}1A;color:$BROWN">${icon(I_BOX, BROWN, 11)}${tr("توسعة إلى", "Expansion to")} ${n(r.day.occupiedLength)} ${tr("م", "m")}</span>""")
                 if (r.day.expenseNote.isNotBlank()) chips.append("""<span class="chip" style="background:${GREEN}1A;color:$GREEN">${icon(I_MONEY, GREEN, 11)}${esc(r.day.expenseNote)}</span>""")
                 sb.append("""<tr${if (d in VACCINE_DAYS) " class=\"vac\"" else ""}><td><b>$d</b></td><td>${Dates.format(c.startEpochDay + d - 1)}</td>
                     <td>$start</td><td style="color:${if (r.day.dead > 0) RED else "inherit"}">${r.day.dead}</td><td>$birds</td>
@@ -281,30 +281,30 @@ td.txt { text-align:right; }
 
         // ---- التوصيلات ----
         if (dels.isNotEmpty()) {
-            sb.append("""<div class="cycle"><h2>${icon(I_TRUCK, BROWN)} سجل التوصيلات</h2><div class="grid">""")
-            dels.groupBy { it.kind to it.itemName.trim().lowercase() }.forEach { (key, all) ->
+            sb.append("""<div class="cycle"><h2>${icon(I_TRUCK, BROWN)} ${tr("سجل التوصيلات", "Deliveries log")}</h2><div class="grid">""")
+            dels.groupBy { it.kind to tv(it.itemName).trim().lowercase() }.forEach { (key, all) ->
                 val ds = all.filter { it.quantity > 0 }
                 val sh = all.filter { it.quantity < 0 }.sumOf { -it.quantity }
                 val (p, col) = sk(key.first)
                 val q = ds.sumOf { it.quantity }
-                fun fmtQ(x: Double) = if (key.first == StockKind.FEED) "${n(x / FeedUnit.BAG.kg)} كيس" else "${n(x)} ${all.first().unit}"
+                fun fmtQ(x: Double) = if (key.first == StockKind.FEED) tr("${n(x / FeedUnit.BAG.kg)} كيس", "${n(x / FeedUnit.BAG.kg)} bags") else "${n(x)} ${tv(all.first().unit)}"
                 val sub = listOfNotNull(
-                    if (ds.sumOf { it.price } > 0 && Role.isOwner) "${n(ds.sumOf { it.price })} دج" else null,
-                    if (sh > 0) "ناقص ${fmtQ(sh)}" else null).joinToString(" · ")
-                sb.append(kpi(p, if (sh > 0) RED else col, esc(all.first().itemName) + " · ${ds.size} دفعة", fmtQ(q), sub))
+                    if (ds.sumOf { it.price } > 0 && Role.isOwner) tr("${n(ds.sumOf { it.price })} دج", "${n(ds.sumOf { it.price })} DA") else null,
+                    if (sh > 0) tr("ناقص ${fmtQ(sh)}", "Shortage ${fmtQ(sh)}") else null).joinToString(" · ")
+                sb.append(kpi(p, if (sh > 0) RED else col, esc(tv(all.first().itemName)) + tr(" · ${ds.size} دفعة", " · ${ds.size} batches"), fmtQ(q), sub))
             }
-            sb.append("""</div><table><tr><th>التاريخ</th><th>الصنف</th><th>الكمية</th><th>الثمن</th><th>ملاحظة</th></tr>""")
+            sb.append("""</div><table><tr><th>${tr("التاريخ", "Date")}</th><th>${tr("الصنف", "Item")}</th><th>${tr("الكمية", "Quantity")}</th><th>${tr("الثمن", "Price")}</th><th>${tr("ملاحظة", "Note")}</th></tr>""")
             dels.sortedByDescending { it.epochDay }.forEach { dl ->
                 val aq = kotlin.math.abs(dl.quantity)
-                val q = (if (dl.quantity < 0) "<b style=\"color:$RED\">ناقص</b> " else "") +
-                    (if (dl.kind == StockKind.FEED) "${n(aq / FeedUnit.BAG.kg)} كيس (${n(aq)} كغ)" else "${n(aq)} ${dl.unit}")
-                sb.append("""<tr><td>${Dates.format(dl.epochDay)}</td><td>${esc(dl.itemName)}</td><td>$q</td>
-                    <td>${if (dl.price > 0 && Role.isOwner) n(dl.price) + " دج" else ""}</td><td class="txt">${esc(dl.note)}</td></tr>""")
+                val q = (if (dl.quantity < 0) tr("<b style=\"color:$RED\">ناقص</b> ", "<b style=\"color:$RED\">Shortage</b> ") else "") +
+                    (if (dl.kind == StockKind.FEED) tr("${n(aq / FeedUnit.BAG.kg)} كيس (${n(aq)} كغ)", "${n(aq / FeedUnit.BAG.kg)} bags (${n(aq)} kg)") else "${n(aq)} ${tv(dl.unit)}")
+                sb.append("""<tr><td>${Dates.format(dl.epochDay)}</td><td>${esc(tv(dl.itemName))}</td><td>$q</td>
+                    <td>${if (dl.price > 0 && Role.isOwner) n(dl.price) + tr(" دج", " DA") else ""}</td><td class="txt">${esc(dl.note)}</td></tr>""")
             }
             sb.append("</table></div>")
         }
 
-        sb.append("""<div class="footer">متابعة الدواجن · ${esc(w.name)} · ${Dates.format(Dates.todayEpoch())}</div></body></html>""")
+        sb.append("""<div class="footer">${tr("متابعة الدواجن", "Poultry Tracker")} · ${esc(w.name)} · ${Dates.format(Dates.todayEpoch())}</div></body></html>""")
         return sb.toString()
     }
 }

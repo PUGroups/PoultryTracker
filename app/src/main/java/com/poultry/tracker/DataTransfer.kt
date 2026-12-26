@@ -142,35 +142,35 @@ object DataTransfer {
     // ---------------- التصدير ----------------
     /** ملف مستودع واحد (يرسله العامل لصاحب العمل) */
     suspend fun export(ctx: Context, w: Warehouse) {
-        val key = Role.farmKey() ?: error("يجب أن يضع صاحب العمل الرمز على هذا الهاتف أولاً")
+        val key = Role.farmKey() ?: error(tr("يجب أن يضع صاحب العمل الرمز على هذا الهاتف أولاً", "The owner must set the code on this phone first"))
         val dao = PoultryDb.get(ctx).dao()
         val photos = mutableSetOf<String>()
         val root = header("data").put("warehouses", JSONArray().put(warehouseJson(dao, w, Role.isOwner, photos)))
-        val file = outFile(ctx, "بيانات_${w.name}")
+        val file = outFile(ctx, tr("بيانات_${w.name}", "data_${w.name}"))
         writeZip(file, encrypt(root.toString(), key), photos)
-        share(ctx, file, "بيانات المستودع: ${w.name}")
+        share(ctx, file, tr("بيانات المستودع: ${w.name}", "Warehouse data: ${w.name}"))
     }
 
     /** نسخة احتياطية كاملة (صاحب العمل) */
     suspend fun backup(ctx: Context) {
-        require(Role.isOwner) { "النسخة الاحتياطية لصاحب العمل" }
-        val key = Role.farmKey() ?: error("لا يوجد رمز")
+        require(Role.isOwner) { tr("النسخة الاحتياطية لصاحب العمل", "Backup is for the owner") }
+        val key = Role.farmKey() ?: error(tr("لا يوجد رمز", "No code"))
         val dao = PoultryDb.get(ctx).dao()
         val photos = mutableSetOf<String>()
         val ws = JSONArray()
         dao.warehousesOnce().forEach { ws.put(warehouseJson(dao, it, true, photos)) }
         val prices = JSONObject().apply { Prices.all().forEach { (k, v) -> put(k, v.toDouble()) } }
         val root = header("backup").put("warehouses", ws).put("prices", prices)
-        val file = outFile(ctx, "نسخة_احتياطية")
+        val file = outFile(ctx, tr("نسخة_احتياطية", "backup"))
         writeZip(file, encrypt(root.toString(), key), photos)
-        share(ctx, file, "نسخة احتياطية — متابعة الدواجن")
+        share(ctx, file, tr("نسخة احتياطية — متابعة الدواجن", "Backup — Poultry Tracker"))
     }
 
     // ---------------- القراءة ----------------
     private class Package(val root: JSONObject, val photos: Map<String, ByteArray>)
 
     private fun readPackage(ctx: Context, uri: Uri): Package {
-        val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("تعذّر فتح الملف")
+        val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error(tr("تعذّر فتح الملف", "Could not open the file"))
         var encText: String? = null
         val photos = mutableMapOf<String, ByteArray>()
         if (bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
@@ -187,12 +187,12 @@ object DataTransfer {
         } else encText = String(bytes)   // ملفات الإصدار السابق
 
         val wrapper = runCatching { JSONObject(encText ?: "") }.getOrNull()
-        require(wrapper?.optString("format") == ENC_FORMAT) { "هذا ليس ملف بيانات محمياً من التطبيق" }
-        val key = Role.farmKey() ?: error("لا يوجد رمز صاحب العمل على هذا الهاتف")
+        require(wrapper?.optString("format") == ENC_FORMAT) { tr("هذا ليس ملف بيانات محمياً من التطبيق", "This is not a protected app data file") }
+        val key = Role.farmKey() ?: error(tr("لا يوجد رمز صاحب العمل على هذا الهاتف", "No owner code on this phone"))
         val root = runCatching { JSONObject(decrypt(wrapper!!, key)) }.getOrElse {
-            error("الملف غير موثوق: صُنع برمز مختلف عن رمزك أو عُدِّل بعد إرساله")
+            error(tr("الملف غير موثوق: صُنع برمز مختلف عن رمزك أو عُدِّل بعد إرساله", "Untrusted file: made with a different code or modified after it was sent"))
         }
-        require(root.optString("format") == FORMAT) { "هذا ليس ملف بيانات الدواجن" }
+        require(root.optString("format") == FORMAT) { tr("هذا ليس ملف بيانات الدواجن", "This is not a poultry data file") }
         // تحويل ملفات الإصدار 1 (مستودع واحد)
         if (!root.has("warehouses") && root.has("warehouse")) {
             val w = root.getJSONObject("warehouse")
@@ -261,7 +261,7 @@ object DataTransfer {
     suspend fun import(ctx: Context, uri: Uri): Result {
         val pkg = readPackage(ctx, uri)
         val root = pkg.root
-        require(root.optString("kind", "data") != "backup") { "هذا ملف نسخة احتياطية: استعمل زر «استعادة»" }
+        require(root.optString("kind", "data") != "backup") { tr("هذا ملف نسخة احتياطية: استعمل زر «استعادة»", "This is a backup file: use the Restore button") }
         val fromWorker = root.optString("from") != "owner"
         val dao = PoultryDb.get(ctx).dao()
         val warnings = mutableListOf<String>()
@@ -287,9 +287,9 @@ object DataTransfer {
             val trackKey = w.uid ?: wName
             val (lastInst, lastSeq) = Role.lastImport(trackKey)
             if (lastInst != null && lastInst != inst)
-                warnings += "«$wName»: الملف من تثبيت جديد للتطبيق على هاتف العامل، ربما حُذفت البيانات وأُعيد إدخالها. راجع الأرقام."
+                warnings += tr("«$wName»: الملف من تثبيت جديد للتطبيق على هاتف العامل، ربما حُذفت البيانات وأُعيد إدخالها. راجع الأرقام.", ""$wName": file from a new app install on the worker phone, data may have been deleted and re-entered. Check the numbers.")
             else if (lastInst == inst && seq <= lastSeq)
-                warnings += "«$wName»: هذا الملف أقدم من آخر ملف استوردته من نفس الهاتف."
+                warnings += tr("«$wName»: هذا الملف أقدم من آخر ملف استوردته من نفس الهاتف.", ""$wName": this file is older than the last file imported from the same phone.")
             Role.saveImport(trackKey, inst, maxOf(seq, if (lastInst == inst) lastSeq else 0))
 
             val cycles = wj.getJSONArray("cycles")
@@ -330,15 +330,15 @@ object DataTransfer {
                 nDel++
             }
         }
-        return Result(names.joinToString("، "), nCycles, nDays, nDel, warnings)
+        return Result(names.joinToString(tr("، ", ", ")), nCycles, nDays, nDel, warnings)
     }
 
     // ---------------- الاستعادة (تستبدل كل البيانات) ----------------
     suspend fun restore(ctx: Context, uri: Uri): Result {
-        require(Role.isOwner) { "الاستعادة لصاحب العمل" }
+        require(Role.isOwner) { tr("الاستعادة لصاحب العمل", "Restore is for the owner") }
         val pkg = readPackage(ctx, uri)
         val root = pkg.root
-        require(root.optString("kind") == "backup") { "هذا ليس ملف نسخة احتياطية" }
+        require(root.optString("kind") == "backup") { tr("هذا ليس ملف نسخة احتياطية", "This is not a backup file") }
         val db = PoultryDb.get(ctx)
         db.clearAllTables()
         val dao = db.dao()
@@ -381,7 +381,7 @@ object DataTransfer {
         root.optJSONObject("prices")?.let { p ->
             Prices.restore(p.keys().asSequence().associateWith { p.getDouble(it).toFloat() })
         }
-        return Result("كل المستودعات (${ws.length()})", nCycles, nDays, nDel, emptyList())
+        return Result(tr("كل المستودعات (${ws.length()})", "All warehouses (${ws.length()})"), nCycles, nDays, nDel, emptyList())
     }
 
     /** تطبيق قائمة الأسعار على كل التوصيلات التي بلا ثمن */

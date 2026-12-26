@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             MaterialTheme(colorScheme = if (dark) DarkColors else AppColors) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { HomeScreen() }
+                CompositionLocalProvider(LocalLayoutDirection provides (if (Lang.en) LayoutDirection.Ltr else LayoutDirection.Rtl)) { HomeScreen() }
             }
         }
     }
@@ -133,9 +133,9 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importScope.launch {
             importMsg = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DataTransfer.import(ctx, uri) } }.fold(
-                { r -> "تم استيراد «${r.warehouse}»: ${r.days} يوم، ${r.cycles} دورة جديدة، ${r.deliveries} توصيل جديد" +
-                    r.warnings.joinToString("") { "\n\nتنبيه: $it" } },
-                { e -> "فشل الاستيراد: ${e.message}" })
+                { r -> tr("تم استيراد «${r.warehouse}»: ${r.days} يوم، ${r.cycles} دورة جديدة، ${r.deliveries} توصيل جديد", "Imported "${r.warehouse}": ${r.days} days, ${r.cycles} new cycles, ${r.deliveries} new deliveries") +
+                    r.warnings.joinToString("") { tr("\n\nتنبيه: $it", "\n\nWarning: $it") } },
+                { e -> tr("فشل الاستيراد: ${e.message}", "Failed to import: ${e.message}") })
         }
     }
     val pickFile = { importer.launch(arrayOf("*/*")) }
@@ -143,14 +143,14 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     val restorer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importScope.launch {
             importMsg = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DataTransfer.restore(ctx, uri) } }.fold(
-                { r -> "تمت الاستعادة: ${r.warehouse}، ${r.cycles} دورة، ${r.days} يوم، ${r.deliveries} توصيل" },
-                { e -> "فشل الاستعادة: ${e.message}" })
+                { r -> tr("تمت الاستعادة: ${r.warehouse}، ${r.cycles} دورة، ${r.days} يوم، ${r.deliveries} توصيل", "Restored: ${r.warehouse}, ${r.cycles} cycles, ${r.days} days, ${r.deliveries} deliveries") },
+                { e -> tr("فشل الاستعادة: ${e.message}", "Failed to restore: ${e.message}") })
         }
     }
     val doBackup: () -> Unit = {
         importScope.launch {
             runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DataTransfer.backup(ctx) } }
-                .onFailure { importMsg = "فشل النسخ الاحتياطي: ${it.message}" }
+                .onFailure { importMsg = tr("فشل النسخ الاحتياطي: ${it.message}", "Failed to back up: ${it.message}") }
         }
     }
     var pricesOpen by remember { mutableStateOf(false) }
@@ -174,16 +174,16 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                 item { EmptyWarehouses { if (Role.isOwner) whDialog = Warehouse(name = "") else pinOpen = true } }
                 if (Role.isOwner) item {
                     OutlinedButton(pickFile, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
-                        Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(8.dp)); Text("استيراد بيانات من العامل")
+                        Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(8.dp)); Text(tr("استيراد بيانات من العامل", "Import data from worker"))
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton({ restoreAsk = true }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
-                        Icon(Icons.Rounded.SettingsBackupRestore, null, tint = Orange); Spacer(Modifier.width(8.dp)); Text("استعادة نسخة احتياطية")
+                        Icon(Icons.Rounded.SettingsBackupRestore, null, tint = Orange); Spacer(Modifier.width(8.dp)); Text(tr("استعادة نسخة احتياطية", "Restore backup"))
                     }
                 }
             } else if (cycle == null || starting) {
                 item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }, onPrices = { pricesOpen = true }) }
-                if (!Role.isOwner) item { OwnerOnlyCard("بدء تربية جديدة يكون من صاحب العمل") { pinOpen = true } }
+                if (!Role.isOwner) item { OwnerOnlyCard(tr("بدء تربية جديدة يكون من صاحب العمل", "Starting a new cycle is done by the owner")) { pinOpen = true } }
                 else item { StartCycleCard(onStart = { n, age, birds ->
                     vm.startCycle(n, Dates.todayEpoch() - (age - 1), birds); starting = false
                 }, onCancel = if (cycle != null) ({ starting = false }) else null) }
@@ -201,24 +201,24 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                         Modifier.fillMaxWidth().background(Green.copy(.1f), RoundedCornerShape(16.dp)).padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Badge, null, tint = Green)
-                        Text("  نسخة العامل · البيع وإنهاء الدورة عند صاحب العمل", color = Green, fontSize = 13.sp)
+                        Text(tr("  نسخة العامل · البيع وإنهاء الدورة عند صاحب العمل", "  Worker version · selling and closing the cycle is done by the owner"), color = Green, fontSize = 13.sp)
                     } else if (cycle.isActive) Button({ selling = true }, Modifier.fillMaxWidth().height(50.dp),
                         shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) {
-                        Icon(Icons.Rounded.Sell, null); Spacer(Modifier.width(8.dp)); Text("بيع الدجاج وإنهاء الدورة")
+                        Icon(Icons.Rounded.Sell, null); Spacer(Modifier.width(8.dp)); Text(tr("بيع الدجاج وإنهاء الدورة", "Sell chickens and close cycle"))
                     } else if (Role.isOwner) Button({ starting = true }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
-                        Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("بدء تربية جديدة")
+                        Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text(tr("بدء تربية جديدة", "Start new cycle"))
                     }
                 }
                 item {
                     val scope = rememberCoroutineScope()
-                    Text(if (Role.isOwner) "تصدير سيرورة عمل «${s.warehouse!!.name}»" else "إرسال سجل «${s.warehouse!!.name}» لصاحب العمل (ملف محمي برمزه)",
+                    Text(if (Role.isOwner) tr("تصدير سيرورة عمل «${s.warehouse!!.name}»", "Export "${s.warehouse!!.name}" work log") else tr("إرسال سجل «${s.warehouse!!.name}» لصاحب العمل (ملف محمي برمزه)", "Send "${s.warehouse!!.name}" log to the owner (file protected by owner code)"),
                         fontSize = 13.sp, color = Color.Gray)
                     Spacer(Modifier.height(6.dp))
                     if (Role.isOwner) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button({ scope.launch { runCatching { PdfReport.print(ctx, s.warehouse!!) } } },
                             Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Red)) {
-                            Icon(Icons.Rounded.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text("تقرير PDF")
+                            Icon(Icons.Rounded.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text(tr("تقرير PDF", "PDF report"))
                         }
                         OutlinedButton({ vm.export(s.warehouse!!) }, Modifier.weight(1f).height(48.dp),
                             shape = RoundedCornerShape(16.dp)) {
@@ -228,23 +228,23 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton({ scope.launch { runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DataTransfer.export(ctx, s.warehouse!!) } }
-                                .onFailure { importMsg = "فشل التصدير: ${it.message}" } } },
+                                .onFailure { importMsg = tr("فشل التصدير: ${it.message}", "Failed to export: ${it.message}") } } },
                             Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
                             Icon(Icons.Rounded.Upload, null); Spacer(Modifier.width(6.dp))
-                            Text(if (Role.isOwner) "تصدير البيانات" else "إرسال البيانات لصاحب العمل")
+                            Text(if (Role.isOwner) tr("تصدير البيانات", "Export data") else tr("إرسال البيانات لصاحب العمل", "Send data to owner"))
                         }
                         if (Role.isOwner) FilledTonalButton(pickFile, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
-                            Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(6.dp)); Text("استيراد بيانات")
+                            Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(6.dp)); Text(tr("استيراد بيانات", "Import data"))
                         }
                     }
                     if (Role.isOwner) {
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(doBackup, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
-                                Icon(Icons.Rounded.Backup, null, tint = Blue); Spacer(Modifier.width(6.dp)); Text("نسخة احتياطية")
+                                Icon(Icons.Rounded.Backup, null, tint = Blue); Spacer(Modifier.width(6.dp)); Text(tr("نسخة احتياطية", "Backup"))
                             }
                             OutlinedButton({ restoreAsk = true }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(16.dp)) {
-                                Icon(Icons.Rounded.SettingsBackupRestore, null, tint = Orange); Spacer(Modifier.width(6.dp)); Text("استعادة")
+                                Icon(Icons.Rounded.SettingsBackupRestore, null, tint = Orange); Spacer(Modifier.width(6.dp)); Text(tr("استعادة", "Restore"))
                             }
                         }
                     }
@@ -263,7 +263,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             onDelete = { vm.deleteWarehouse(w); whDialog = null })
     }
     delivering?.let { k ->
-        DeliveryDialog(k, unit, s.medStock.map { it.name }, cityGas = s.warehouse?.cityGas == true,
+        DeliveryDialog(k, unit, s.medStock.map { tv(it.name) }, cityGas = s.warehouse?.cityGas == true,
             onDismiss = { delivering = null; shortMode = false },
             onSave = { kind, name, q, un, p, n -> vm.addDelivery(kind, name, q, un, p, n); delivering = null; shortMode = false },
             stock = s.stock, startShortage = shortMode)
@@ -273,28 +273,28 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     if (expansionOpen && cycle != null && s.warehouse != null) ExpansionDialog(s.warehouse!!, s.occupied, s.remaining,
         onDismiss = { expansionOpen = false }) { vm.recordExpansion(cycle, it); expansionOpen = false }
     if (drinkerOpen && cycle != null) DrinkerDialog(cycle, onDismiss = { drinkerOpen = false }) { vm.setDrinkerDay(cycle, it); drinkerOpen = false }
-    if (chickDialog && cycle != null) AmountDialog("ثمن الكتاكيت الإجمالي (دج)", Icons.Rounded.EggAlt, cycle.chickCost,
+    if (chickDialog && cycle != null) AmountDialog(tr("ثمن الكتاكيت الإجمالي (دج)", "Total chicks cost (DA)"), Icons.Rounded.EggAlt, cycle.chickCost,
         onDismiss = { chickDialog = false }) { _, v -> vm.setChickCost(cycle, v); chickDialog = false }
-    if (expenseDialog) AmountDialog("مصروف إضافي (دج)", Icons.Rounded.ReceiptLong, 0.0, withTitle = true,
+    if (expenseDialog) AmountDialog(tr("مصروف إضافي (دج)", "Extra expense (DA)"), Icons.Rounded.ReceiptLong, 0.0, withTitle = true,
         onDismiss = { expenseDialog = false }) { t, v -> vm.addExpense(t, v); expenseDialog = false }
-    if (pricesOpen) PricesDialog(s.medStock.map { it.name }, onDismiss = { pricesOpen = false },
-        onApply = { importScope.launch { val n = DataTransfer.applyPrices(ctx); importMsg = "تم تسعير $n توصيل بلا ثمن" } })
+    if (pricesOpen) PricesDialog(s.medStock.map { tv(it.name) }, onDismiss = { pricesOpen = false },
+        onApply = { importScope.launch { val n = DataTransfer.applyPrices(ctx); importMsg = tr("تم تسعير $n توصيل بلا ثمن", "Priced $n deliveries without price") } })
     importMsg?.let { m ->
         AlertDialog(onDismissRequest = { importMsg = null },
-            icon = { Icon(if (m.startsWith("فشل")) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle, null,
-                tint = if (m.startsWith("فشل")) Red else Green) },
-            title = { Text("الاستيراد") }, text = { Text(m) },
-            confirmButton = { TextButton({ importMsg = null }) { Text("حسناً") } })
+            icon = { Icon(if (m.startsWith(tr("فشل", "Failed"))) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle, null,
+                tint = if (m.startsWith(tr("فشل", "Failed"))) Red else Green) },
+            title = { Text(tr("الاستيراد", "Import")) }, text = { Text(m) },
+            confirmButton = { TextButton({ importMsg = null }) { Text(tr("حسناً", "OK")) } })
     }
     if (historyOpen) DeliveriesDialog(s.deliveries, unit, onDismiss = { historyOpen = false }, onDelete = { vm.deleteDelivery(it) },
         onConfirm = { d, q -> vm.confirmDelivery(d, q) })
     if (restoreAsk) AlertDialog(onDismissRequest = { restoreAsk = false },
         icon = { Icon(Icons.Rounded.Warning, null, tint = Orange) },
-        title = { Text("استعادة نسخة احتياطية") },
-        text = { Text("ستُستبدل كل البيانات الموجودة على هذا الهاتف بمحتوى النسخة الاحتياطية. يجب أن يكون الرمز هو نفس رمزك عند صنع النسخة.") },
+        title = { Text(tr("استعادة نسخة احتياطية", "Restore backup")) },
+        text = { Text(tr("ستُستبدل كل البيانات الموجودة على هذا الهاتف بمحتوى النسخة الاحتياطية. يجب أن يكون الرمز هو نفس رمزك عند صنع النسخة.", "All data on this phone will be replaced by the backup content. The code must be the same as when the backup was made.")) },
         confirmButton = { Button({ restoreAsk = false; restorer.launch(arrayOf("*/*")) },
-            colors = ButtonDefaults.buttonColors(containerColor = Orange)) { Text("اختيار الملف") } },
-        dismissButton = { TextButton({ restoreAsk = false }) { Text("إلغاء") } })
+            colors = ButtonDefaults.buttonColors(containerColor = Orange)) { Text(tr("اختيار الملف", "Choose file")) } },
+        dismissButton = { TextButton({ restoreAsk = false }) { Text(tr("إلغاء", "Cancel")) } })
     if (editing != null && cycle != null) EditSheet(cycle, editing!!, unit, s, onDismiss = { editing = null },
         onSave = { day, meds, notes -> vm.saveDay(day, meds, notes); editing = null })
     if (selling && cycle != null) SellDialog(cycle, s.items.firstOrNull()?.birdsRemaining ?: 0,
@@ -319,14 +319,14 @@ private fun WarehouseBar(s: UiState, onSelect: (Warehouse) -> Unit, onAdd: () ->
                     Spacer(Modifier.width(6.dp))
                     Column {
                         Text(w.name, fontWeight = FontWeight.Bold, color = if (sel) Color.White else MaterialTheme.colorScheme.onSurface)
-                        Text(if (age != null) "اليوم $age" else "فارغ", fontSize = 11.sp,
+                        Text(if (age != null) tr("اليوم $age", "Day $age") else tr("فارغ", "Empty"), fontSize = 11.sp,
                             color = if (sel) Color.White.copy(.85f) else Color.Gray)
                     }
                     if (sel && Role.isOwner) { Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.Edit, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
                 }
             }
         }
-        if (Role.isOwner) FilledTonalIconButton(onClick = onAdd) { Icon(Icons.Rounded.Add, "مستودع جديد") }
+        if (Role.isOwner) FilledTonalIconButton(onClick = onAdd) { Icon(Icons.Rounded.Add, tr("مستودع جديد", "New warehouse")) }
     }
 
 /** قائمة الأسعار: تُطبَّق تلقائياً على التوصيلات التي بلا ثمن */
@@ -338,10 +338,10 @@ private fun PricesDialog(medNames: List<String>, onDismiss: () -> Unit, onApply:
         rows.forEach { (k, n) -> Prices.get(k, n).takeIf { it > 0 }?.let { put("$k|$n", fmt(it)) } } } }
     AlertDialog(onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Sell, null, tint = Brown) },
-        title = { Text("قائمة الأسعار") },
+        title = { Text(tr("قائمة الأسعار", "Price list")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("العامل لا يكتب الأثمان. ضع هنا ثمن الوحدة مرة واحدة، فيُحسب ثمن كل توصيل تلقائياً عند الاستيراد أو التسجيل.",
+                Text(tr("العامل لا يكتب الأثمان. ضع هنا ثمن الوحدة مرة واحدة، فيُحسب ثمن كل توصيل تلقائياً عند الاستيراد أو التسجيل.", "The worker does not enter prices. Set the unit price here once, and every delivery is priced automatically on import or entry."),
                     fontSize = 12.sp, color = Color.Gray)
                 rows.forEach { (k, n) ->
                     val id = "$k|$n"
@@ -354,9 +354,9 @@ private fun PricesDialog(medNames: List<String>, onDismiss: () -> Unit, onApply:
             Button({
                 rows.forEach { (k, n) -> Prices.set(k, n, values["$k|$n"]?.toDoubleOrNull() ?: 0.0) }
                 onApply(); onDismiss()
-            }) { Text("حفظ وتسعير التوصيلات") }
+            }) { Text(tr("حفظ وتسعير التوصيلات", "Save and price deliveries")) }
         },
-        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
+        dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } })
 }
 
 /** شريط الوضع الحالي: العامل أو صاحب العمل */
@@ -366,18 +366,21 @@ private fun RoleBar(onClick: () -> Unit, onSettings: () -> Unit) {
     Surface(onClick = onClick, shape = RoundedCornerShape(14.dp), color = if (owner) Brown.copy(.12f) else Green.copy(.12f)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (owner) Icons.Rounded.AdminPanelSettings else Icons.Rounded.Badge, null, tint = if (owner) Brown else Green)
-            Text(if (owner) "  وضع صاحب العمل" else "  وضع العامل", fontWeight = FontWeight.Bold,
+            Text(if (owner) tr("  وضع صاحب العمل", "  Owner mode") else tr("  وضع العامل", "  Worker mode"), fontWeight = FontWeight.Bold,
                 color = if (owner) Brown else Green, modifier = Modifier.weight(1f))
             Icon(if (owner) Icons.Rounded.LockOpen else Icons.Rounded.Lock, null, tint = Color.Gray, modifier = Modifier.size(18.dp))
-            Text(if (owner) " قفل" else " فتح", color = Color.Gray, fontSize = 13.sp)
-            if (owner) IconButton(onSettings, Modifier.size(36.dp)) { Icon(Icons.Rounded.Settings, "الإعدادات", tint = Brown) }
+            Text(if (owner) tr(" قفل", " Lock") else tr(" فتح", " Unlock"), color = Color.Gray, fontSize = 13.sp)
+            if (owner) IconButton(onSettings, Modifier.size(36.dp)) { Icon(Icons.Rounded.Settings, tr("الإعدادات", "Settings"), tint = Brown) }
+            IconButton({ Lang.toggle() }, Modifier.size(36.dp)) {
+                Icon(Icons.Rounded.Translate, if (Lang.en) "العربية" else "English", tint = if (owner) Brown else Green)
+            }
             IconButton({ AppTheme.next() }, Modifier.size(36.dp)) {
                 Icon(when (AppTheme.mode) {
                     AppTheme.Mode.SYSTEM -> Icons.Rounded.BrightnessAuto
                     AppTheme.Mode.LIGHT -> Icons.Rounded.LightMode
                     AppTheme.Mode.DARK -> Icons.Rounded.DarkMode
                 }, when (AppTheme.mode) {
-                    AppTheme.Mode.SYSTEM -> "وضع النظام"; AppTheme.Mode.LIGHT -> "الوضع الفاتح"; AppTheme.Mode.DARK -> "الوضع الداكن"
+                    AppTheme.Mode.SYSTEM -> tr("وضع النظام", "System mode"); AppTheme.Mode.LIGHT -> tr("الوضع الفاتح", "Light mode"); AppTheme.Mode.DARK -> tr("الوضع الداكن", "Dark mode")
                 }, tint = if (owner) Brown else Green)
             }
         }
@@ -393,47 +396,47 @@ private fun ResultCard(s: UiState, onChick: () -> Unit, onAddExpense: () -> Unit
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Analytics, null, tint = Blue)
-                Text(if (c.isActive) "  التكاليف حتى الآن" else "  نتيجة الدورة", fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                Text(if (c.isActive) tr("  التكاليف حتى الآن", "  Costs so far") else tr("  نتيجة الدورة", "  Cycle result"), fontWeight = FontWeight.Bold, fontSize = 17.sp,
                     modifier = Modifier.weight(1f))
-                TextButton(onAddExpense) { Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp)); Text(" مصروف") }
+                TextButton(onAddExpense) { Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp)); Text(tr(" مصروف", " Expense")) }
             }
             @Composable fun line(icon: ImageVector, color: Color, label: String, v: Double, onClick: (() -> Unit)? = null) =
                 Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
                     Text("  $label", Modifier.weight(1f), fontSize = 14.sp)
-                    Text("${fmt(Math.round(v).toDouble())} دج", fontWeight = FontWeight.SemiBold)
+                    Text(tr("${fmt(Math.round(v).toDouble())} دج", "${fmt(Math.round(v).toDouble())} DA"), fontWeight = FontWeight.SemiBold)
                     if (onClick != null) Icon(Icons.Rounded.Edit, null, tint = Color.Gray, modifier = Modifier.padding(start = 6.dp).size(14.dp))
                 }
-            line(Icons.Rounded.EggAlt, Amber, "الكتاكيت", r.chicks, onChick)
-            line(Icons.Rounded.Grass, Amber, "العلف المستهلك", r.feed)
-            if (s.warehouse?.cityGas != true) line(Icons.Rounded.LocalFireDepartment, Orange, "الغاز المستهلك", r.gas)
-            line(Icons.Rounded.Medication, Purple, "الأدوية المستعملة", r.meds)
-            line(Icons.Rounded.Forest, Color(0xFF92400E), "النجارة والتبن", r.litter)
-            if (r.kwh > 0) line(Icons.Rounded.Bolt, Color(0xFFCA8A04), "الكهرباء (${fmt(Math.round(r.kwh).toDouble())} ك.و.س)", r.electricity)
-            line(Icons.Rounded.Badge, Green, "مصروف العامل", r.worker)
+            line(Icons.Rounded.EggAlt, Amber, tr("الكتاكيت", "Chicks"), r.chicks, onChick)
+            line(Icons.Rounded.Grass, Amber, tr("العلف المستهلك", "Feed used"), r.feed)
+            if (s.warehouse?.cityGas != true) line(Icons.Rounded.LocalFireDepartment, Orange, tr("الغاز المستهلك", "Gas used"), r.gas)
+            line(Icons.Rounded.Medication, Purple, tr("الأدوية المستعملة", "Medicines used"), r.meds)
+            line(Icons.Rounded.Forest, Color(0xFF92400E), tr("النجارة والتبن", "Shavings & straw"), r.litter)
+            if (r.kwh > 0) line(Icons.Rounded.Bolt, Color(0xFFCA8A04), tr("الكهرباء (${fmt(Math.round(r.kwh).toDouble())} ك.و.س)", "Electricity (${fmt(Math.round(r.kwh).toDouble())} kWh)"), r.electricity)
+            line(Icons.Rounded.Badge, Green, tr("مصروف العامل", "Worker expense"), r.worker)
             s.expenses.forEach { e ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.ReceiptLong, null, tint = Color.Gray, modifier = Modifier.size(18.dp))
                     Text("  ${e.title}", Modifier.weight(1f), fontSize = 14.sp)
-                    Text("${fmt(e.amount)} دج", fontWeight = FontWeight.SemiBold)
+                    Text(tr("${fmt(e.amount)} دج", "${fmt(e.amount)} DA"), fontWeight = FontWeight.SemiBold)
                     IconButton({ onDeleteExpense(e) }, Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, null, tint = Red, modifier = Modifier.size(16.dp)) }
                 }
             }
             HorizontalDivider()
-            Row { Text("مجموع التكاليف", Modifier.weight(1f), fontWeight = FontWeight.Bold); Text("${fmt(Math.round(r.costs).toDouble())} دج", fontWeight = FontWeight.Bold) }
+            Row { Text(tr("مجموع التكاليف", "Total costs"), Modifier.weight(1f), fontWeight = FontWeight.Bold); Text(tr("${fmt(Math.round(r.costs).toDouble())} دج", "${fmt(Math.round(r.costs).toDouble())} DA"), fontWeight = FontWeight.Bold) }
             if (!c.isActive) {
-                Row { Text("مبلغ البيع", Modifier.weight(1f)); Text("${fmt(r.income)} دج") }
+                Row { Text(tr("مبلغ البيع", "Sale amount"), Modifier.weight(1f)); Text(tr("${fmt(r.income)} دج", "${fmt(r.income)} DA")) }
                 Row(Modifier.fillMaxWidth().background((if (r.profit >= 0) Green else Red).copy(.1f), RoundedCornerShape(12.dp)).padding(10.dp)) {
-                    Text(if (r.profit >= 0) "الربح الصافي" else "الخسارة", Modifier.weight(1f), fontWeight = FontWeight.Bold,
+                    Text(if (r.profit >= 0) tr("الربح الصافي", "Net profit") else tr("الخسارة", "Loss"), Modifier.weight(1f), fontWeight = FontWeight.Bold,
                         color = if (r.profit >= 0) Green else Red)
-                    Text("${fmt(Math.round(kotlin.math.abs(r.profit)).toDouble())} دج", fontWeight = FontWeight.ExtraBold,
+                    Text(tr("${fmt(Math.round(kotlin.math.abs(r.profit)).toDouble())} دج", "${fmt(Math.round(kotlin.math.abs(r.profit)).toDouble())} DA"), fontWeight = FontWeight.ExtraBold,
                         color = if (r.profit >= 0) Green else Red)
                 }
-                if (c.soldCount > 0) Text("تكلفة الطائر الواحد: ${fmt(Math.round(r.costs / c.soldCount).toDouble())} دج", fontSize = 12.sp, color = Color.Gray)
+                if (c.soldCount > 0) Text(tr("تكلفة الطائر الواحد: ${fmt(Math.round(r.costs / c.soldCount).toDouble())} دج", "Cost per bird: ${fmt(Math.round(r.costs / c.soldCount).toDouble())} DA"), fontSize = 12.sp, color = Color.Gray)
             }
             if (r.missingPrices.isNotEmpty()) Surface(onClick = onPrices, shape = RoundedCornerShape(10.dp), color = Orange.copy(.1f)) {
-                Text("أسعار ناقصة في قائمة الأسعار: ${r.missingPrices.joinToString("، ")} — اضغط لإضافتها",
+                Text(tr("أسعار ناقصة في قائمة الأسعار: ${r.missingPrices.joinToString("، ")} — اضغط لإضافتها", "Missing prices in price list: ${r.missingPrices.joinToString(", ")} — tap to add them"),
                     Modifier.padding(8.dp), fontSize = 12.sp, color = Orange)
             }
         }
@@ -450,22 +453,22 @@ private fun AmountDialog(title: String, icon: ImageVector, initial: Double, with
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (withTitle) {
-                    Field("البيان (كهرباء، نقل، ...)", t, { t = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
+                    Field(tr("البيان (كهرباء، نقل، ...)", "Description (electricity, transport, ...)"), t, { t = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("كهرباء", "نقل", "ماء", "طبيب بيطري", "صيانة", "كراء").forEach { x -> SuggestionChip({ t = x }, { Text(x) }) }
+                        listOf(tr("كهرباء", "Electricity"), tr("نقل", "Transport"), tr("ماء", "Water"), tr("طبيب بيطري", "Veterinarian"), tr("صيانة", "Maintenance"), tr("كراء", "Rent")).forEach { x -> SuggestionChip({ t = x }, { Text(x) }) }
                     }
                 }
-                Field("المبلغ (دج)", v, { v = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Field(tr("المبلغ (دج)", "Amount (DA)"), v, { v = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
             }
         },
-        confirmButton = { Button({ val a = v.toDoubleOrNull() ?: 0.0; if (!withTitle || (t.isNotBlank() && a > 0)) onOk(t.trim(), a) }) { Text("حفظ") } },
-        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
+        confirmButton = { Button({ val a = v.toDoubleOrNull() ?: 0.0; if (!withTitle || (t.isNotBlank() && a > 0)) onOk(t.trim(), a) }) { Text(tr("حفظ", "Save")) } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } })
 }
 
 /** إعدادات صاحب العمل */
 @Composable
 private fun SettingsDialog(onDismiss: () -> Unit) {
-    var vac by remember { mutableStateOf(Settings.vaccineDays.joinToString("، ")) }
+    var vac by remember { mutableStateOf(Settings.vaccineDays.joinToString(tr("، ", ", "))) }
     var mort by remember { mutableStateOf(fmt(Settings.mortalityAlert)) }
     var byCount by remember { mutableStateOf(Settings.mortalityByCount) }
     var mortN by remember { mutableStateOf("${Settings.mortalityCount}") }
@@ -475,26 +478,26 @@ private fun SettingsDialog(onDismiss: () -> Unit) {
     var notif by remember { mutableStateOf(Settings.notifications) }
     AlertDialog(onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Settings, null, tint = Brown) },
-        title = { Text("الإعدادات") },
+        title = { Text(tr("الإعدادات", "Settings")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Field("أيام التلقيح (مثال: 7، 14، 21)", vac, { vac = it }, Icons.Rounded.Vaccines, Modifier.fillMaxWidth(), KeyboardType.Text)
-                Text("تنبيه النفوق المرتفع", fontWeight = FontWeight.Bold)
+                Field(tr("أيام التلقيح (مثال: 7، 14، 21)", "Vaccination days (e.g. 7, 14, 21)"), vac, { vac = it }, Icons.Rounded.Vaccines, Modifier.fillMaxWidth(), KeyboardType.Text)
+                Text(tr("تنبيه النفوق المرتفع", "High mortality alert"), fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!byCount, { byCount = false }, { Text("نسبة مئوية") })
-                    FilterChip(byCount, { byCount = true }, { Text("عدد") })
+                    FilterChip(!byCount, { byCount = false }, { Text(tr("نسبة مئوية", "Percentage")) })
+                    FilterChip(byCount, { byCount = true }, { Text(tr("عدد", "Count")) })
                 }
-                if (byCount) Field("عندما يتجاوز الميت في اليوم (طائر)", mortN, { mortN = it }, Icons.Rounded.Warning, Modifier.fillMaxWidth())
-                else Field("عندما يتجاوز النفوق في اليوم (%)", mort, { mort = it }, Icons.Rounded.Warning, Modifier.fillMaxWidth(), KeyboardType.Decimal)
-                Field("تنبيه المخزون عندما يكفي (أيام)", low, { low = it }, Icons.Rounded.Inventory2, Modifier.fillMaxWidth(), KeyboardType.Decimal)
-                Field("ثمن الكيلوواط ساعي (دج)", kwhP, { kwhP = it }, Icons.Rounded.Bolt, Modifier.fillMaxWidth(), KeyboardType.Decimal)
-                Field("ساعة التذكير بالتسجيل (0-23)", hour, { hour = it }, Icons.Rounded.Alarm, Modifier.fillMaxWidth())
+                if (byCount) Field(tr("عندما يتجاوز الميت في اليوم (طائر)", "When dead per day exceeds (birds)"), mortN, { mortN = it }, Icons.Rounded.Warning, Modifier.fillMaxWidth())
+                else Field(tr("عندما يتجاوز النفوق في اليوم (%)", "When daily mortality exceeds (%)"), mort, { mort = it }, Icons.Rounded.Warning, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Field(tr("تنبيه المخزون عندما يكفي (أيام)", "Stock alert when it lasts (days)"), low, { low = it }, Icons.Rounded.Inventory2, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Field(tr("ثمن الكيلوواط ساعي (دج)", "Price per kWh (DA)"), kwhP, { kwhP = it }, Icons.Rounded.Bolt, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Field(tr("ساعة التذكير بالتسجيل (0-23)", "Recording reminder hour (0-23)"), hour, { hour = it }, Icons.Rounded.Alarm, Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Notifications, null, tint = Brown)
-                    Text("  الإشعارات", Modifier.weight(1f))
+                    Text(tr("  الإشعارات", "  Notifications"), Modifier.weight(1f))
                     Switch(notif, { notif = it })
                 }
-                Text("الإشعارات: موعد الفكسين، نفاد المخزون، نفوق مرتفع، ويوم لم يُسجَّل.", fontSize = 12.sp, color = Color.Gray)
+                Text(tr("الإشعارات: موعد الفكسين، نفاد المخزون، نفوق مرتفع، ويوم لم يُسجَّل.", "Notifications: vaccine dates, stock running out, high mortality, and unrecorded days."), fontSize = 12.sp, color = Color.Gray)
             }
         },
         confirmButton = {
@@ -509,9 +512,9 @@ private fun SettingsDialog(onDismiss: () -> Unit) {
                 Settings.kwhPrice = kwhP.toDoubleOrNull() ?: 0.0
                 Settings.notifications = notif
                 onDismiss()
-            }) { Text("حفظ") }
+            }) { Text(tr("حفظ", "Save")) }
         },
-        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
+        dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } })
 }
 
 /** بطاقة لما يحتاج صاحب العمل */
@@ -522,7 +525,7 @@ private fun OwnerOnlyCard(text: String, onUnlock: () -> Unit) =
         Icon(Icons.Rounded.Lock, null, tint = Brown, modifier = Modifier.size(40.dp))
         Text(text, fontWeight = FontWeight.SemiBold)
         Button(onUnlock, shape = RoundedCornerShape(14.dp)) {
-            Icon(Icons.Rounded.AdminPanelSettings, null); Text(" فتح وضع صاحب العمل")
+            Icon(Icons.Rounded.AdminPanelSettings, null); Text(tr(" فتح وضع صاحب العمل", " Unlock owner mode"))
         }
     }
 
@@ -540,29 +543,29 @@ private fun PinDialog(onDismiss: () -> Unit) {
     if (Role.isOwner && !changing) {
         AlertDialog(onDismissRequest = onDismiss,
             icon = { Icon(Icons.Rounded.AdminPanelSettings, null, tint = Brown) },
-            title = { Text("وضع صاحب العمل") },
-            text = { Text("اقفل التطبيق قبل تسليم الهاتف للعامل. في وضع العامل تختفي المبالغ والبيع والناقص والحذف، ولا تُعدَّل إلا الأيام الأخيرة.") },
-            confirmButton = { Button({ Role.lock(); onDismiss() }) { Icon(Icons.Rounded.Lock, null); Text(" قفل (وضع العامل)") } },
-            dismissButton = { TextButton({ changing = true }) { Text("تغيير الرمز") } })
+            title = { Text(tr("وضع صاحب العمل", "Owner mode")) },
+            text = { Text(tr("اقفل التطبيق قبل تسليم الهاتف للعامل. في وضع العامل تختفي المبالغ والبيع والناقص والحذف، ولا تُعدَّل إلا الأيام الأخيرة.", "Lock the app before handing the phone to the worker. In worker mode amounts, sales, shortages and deletion are hidden, and only recent days can be edited.")) },
+            confirmButton = { Button({ Role.lock(); onDismiss() }) { Icon(Icons.Rounded.Lock, null); Text(tr(" قفل (وضع العامل)", " Lock (worker mode)")) } },
+            dismissButton = { TextButton({ changing = true }) { Text(tr("تغيير الرمز", "Change code")) } })
         return
     }
     AlertDialog(onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Password, null, tint = Brown) },
-        title = { Text(if (newPin) "إنشاء رمز صاحب العمل" else "فتح وضع صاحب العمل") },
+        title = { Text(if (newPin) tr("إنشاء رمز صاحب العمل", "Create owner code") else tr("فتح وضع صاحب العمل", "Unlock owner mode")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (creating) Text("أنشئ رمزاً سرياً (4 أرقام أو أكثر) ولا تعطه للعامل.", fontSize = 13.sp, color = Color.Gray)
+                if (creating) Text(tr("أنشئ رمزاً سرياً (4 أرقام أو أكثر) ولا تعطه للعامل.", "Create a secret code (4 digits or more) and do not give it to the worker."), fontSize = 13.sp, color = Color.Gray)
                 OutlinedTextField(pin, { if (it.all(Char::isDigit) && it.length <= 8) pin = it }, Modifier.fillMaxWidth(),
-                    label = { Text("الرمز") }, singleLine = true, shape = RoundedCornerShape(14.dp),
+                    label = { Text(tr("الرمز", "Code")) }, singleLine = true, shape = RoundedCornerShape(14.dp),
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
                 if (newPin) OutlinedTextField(pin2, { if (it.all(Char::isDigit) && it.length <= 8) pin2 = it }, Modifier.fillMaxWidth(),
-                    label = { Text("أعد كتابة الرمز") }, singleLine = true, shape = RoundedCornerShape(14.dp),
+                    label = { Text(tr("أعد كتابة الرمز", "Re-enter code")) }, singleLine = true, shape = RoundedCornerShape(14.dp),
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(remember, { remember = it })
-                    Text("هذا هاتفي: يبقى مفتوحاً بوضع صاحب العمل", fontSize = 13.sp)
+                    Text(tr("هذا هاتفي: يبقى مفتوحاً بوضع صاحب العمل", "This is my phone: stay in owner mode"), fontSize = 13.sp)
                 }
                 error?.let { Text(it, color = Red, fontSize = 13.sp) }
             }
@@ -570,15 +573,15 @@ private fun PinDialog(onDismiss: () -> Unit) {
         confirmButton = {
             Button({
                 when {
-                    pin.length < 4 -> error = "الرمز 4 أرقام على الأقل"
-                    newPin && pin != pin2 -> error = "الرمزان غير متطابقين"
+                    pin.length < 4 -> error = tr("الرمز 4 أرقام على الأقل", "Code must be at least 4 digits")
+                    newPin && pin != pin2 -> error = tr("الرمزان غير متطابقين", "Codes do not match")
                     newPin -> { Role.setPin(pin, remember); onDismiss() }
                     Role.unlock(pin, remember) -> onDismiss()
-                    else -> { error = "رمز خاطئ"; pin = "" }
+                    else -> { error = tr("رمز خاطئ", "Wrong code"); pin = "" }
                 }
-            }) { Text(if (newPin) "حفظ الرمز" else "فتح") }
+            }) { Text(if (newPin) tr("حفظ الرمز", "Save code") else tr("فتح", "Unlock")) }
         },
-        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
+        dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } })
 }
 
 @Composable
@@ -586,10 +589,10 @@ private fun EmptyWarehouses(onAdd: () -> Unit) =
     Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Amber, Brown)), RoundedCornerShape(28.dp)).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(Icons.Rounded.Warehouse, null, tint = Color.White, modifier = Modifier.size(56.dp))
-        Text("أضف أول مستودع", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text("لكل مستودع دوراته وإحصائياته الخاصة", color = Color.White.copy(.9f))
+        Text(tr("أضف أول مستودع", "Add your first warehouse"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(tr("لكل مستودع دوراته وإحصائياته الخاصة", "Each warehouse has its own cycles and statistics"), color = Color.White.copy(.9f))
         Button(onAdd, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Brown),
-            shape = RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.Add, null); Text(" مستودع جديد") }
+            shape = RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.Add, null); Text(tr(" مستودع جديد", " New warehouse")) }
     }
 
 @Composable
@@ -620,69 +623,69 @@ private fun WarehouseDialog(w: Warehouse, canDelete: Boolean, onDismiss: () -> U
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Warehouse, null, tint = Brown) },
-        title = { Text(if (canDelete) "تعديل المستودع" else "مستودع جديد") },
+        title = { Text(if (canDelete) tr("تعديل المستودع", "Edit warehouse") else tr("مستودع جديد", "New warehouse")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Field("اسم المستودع", name, { name = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
+                Field(tr("اسم المستودع", "Warehouse name"), name, { name = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
 
-                Text("نوع المستودع", fontWeight = FontWeight.Bold)
+                Text(tr("نوع المستودع", "Warehouse type"), fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!arched, { arched = false }, { Text("مستودع مبني") },
+                    FilterChip(!arched, { arched = false }, { Text(tr("مستودع مبني", "Building")) },
                         leadingIcon = { Icon(Icons.Rounded.Warehouse, null, modifier = Modifier.size(18.dp)) })
-                    FilterChip(arched, { arched = true }, { Text("بيت بلاستيكي مقوس") },
+                    FilterChip(arched, { arched = true }, { Text(tr("بيت بلاستيكي مقوس", "Arched plastic house")) },
                         leadingIcon = { Icon(Icons.Rounded.Roofing, null, modifier = Modifier.size(18.dp)) })
                 }
-                Text("الأبعاد (متر)", fontWeight = FontWeight.Bold)
+                Text(tr("الأبعاد (متر)", "Dimensions (meters)"), fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Field("الطول", len, { len = it }, Icons.Rounded.Straighten, Modifier.weight(1f), KeyboardType.Decimal)
-                    Field("العرض", wid, { wid = it }, Icons.Rounded.Straighten, Modifier.weight(1f), KeyboardType.Decimal)
+                    Field(tr("الطول", "Length"), len, { len = it }, Icons.Rounded.Straighten, Modifier.weight(1f), KeyboardType.Decimal)
+                    Field(tr("العرض", "Width"), wid, { wid = it }, Icons.Rounded.Straighten, Modifier.weight(1f), KeyboardType.Decimal)
                 }
-                Field(if (arched) "الارتفاع في الوسط" else "الارتفاع", hei, { hei = it }, Icons.Rounded.Height, Modifier.fillMaxWidth(), KeyboardType.Decimal)
-                if (draft.area > 0) Text("المساحة ${fmt(Math.round(draft.area).toDouble())} م²" +
-                    (if (draft.volume > 0) " · الحجم ${fmt(Math.round(draft.volume).toDouble())} م³" else ""), color = Green, fontWeight = FontWeight.SemiBold)
+                Field(if (arched) tr("الارتفاع في الوسط", "Height at center") else tr("الارتفاع", "Height"), hei, { hei = it }, Icons.Rounded.Height, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                if (draft.area > 0) Text(tr("المساحة ${fmt(Math.round(draft.area).toDouble())} م²", "Area ${fmt(Math.round(draft.area).toDouble())} m²") +
+                    (if (draft.volume > 0) tr(" · الحجم ${fmt(Math.round(draft.volume).toDouble())} م³", " · Volume ${fmt(Math.round(draft.volume).toDouble())} m³") else ""), color = Green, fontWeight = FontWeight.SemiBold)
 
-                Text("التدفئة", fontWeight = FontWeight.Bold)
+                Text(tr("التدفئة", "Heating"), fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!cityGas, { cityGas = false }, { Text("اسطوانات غاز") },
+                    FilterChip(!cityGas, { cityGas = false }, { Text(tr("اسطوانات غاز", "Gas cylinders")) },
                         leadingIcon = { Icon(Icons.Rounded.LocalFireDepartment, null, modifier = Modifier.size(18.dp)) })
-                    FilterChip(cityGas, { cityGas = true }, { Text("غاز المدينة") },
+                    FilterChip(cityGas, { cityGas = true }, { Text(tr("غاز المدينة", "City gas")) },
                         leadingIcon = { Icon(Icons.Rounded.GasMeter, null, modifier = Modifier.size(18.dp)) })
                 }
 
-                Text("التجهيزات الكهربائية", fontWeight = FontWeight.Bold)
+                Text(tr("التجهيزات الكهربائية", "Electrical equipment"), fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Field("مبردات", coolers, { coolers = it }, Icons.Rounded.AcUnit, Modifier.weight(1f))
-                    Field("واط للواحد", coolerW, { coolerW = it }, Icons.Rounded.Bolt, Modifier.weight(1f), KeyboardType.Decimal)
+                    Field(tr("مبردات", "Coolers"), coolers, { coolers = it }, Icons.Rounded.AcUnit, Modifier.weight(1f))
+                    Field(tr("واط للواحد", "Watts each"), coolerW, { coolerW = it }, Icons.Rounded.Bolt, Modifier.weight(1f), KeyboardType.Decimal)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Field("مراوح", fans, { fans = it }, Icons.Rounded.Air, Modifier.weight(1f))
-                    Field("واط للواحدة", fanW, { fanW = it }, Icons.Rounded.Bolt, Modifier.weight(1f), KeyboardType.Decimal)
+                    Field(tr("مراوح", "Fans"), fans, { fans = it }, Icons.Rounded.Air, Modifier.weight(1f))
+                    Field(tr("واط للواحدة", "Watts each"), fanW, { fanW = it }, Icons.Rounded.Bolt, Modifier.weight(1f), KeyboardType.Decimal)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Field("لمبات LED", leds, { leds = it }, Icons.Rounded.Lightbulb, Modifier.weight(1f))
-                    Field("واط للواحدة", ledW, { ledW = it }, Icons.Rounded.Bolt, Modifier.weight(1f), KeyboardType.Decimal)
+                    Field(tr("لمبات LED", "LED bulbs"), leds, { leds = it }, Icons.Rounded.Lightbulb, Modifier.weight(1f))
+                    Field(tr("واط للواحدة", "Watts each"), ledW, { ledW = it }, Icons.Rounded.Bolt, Modifier.weight(1f), KeyboardType.Decimal)
                 }
-                Text("المراوح تُحسب مع ساعات تشغيل المبردات.", fontSize = 12.sp, color = Color.Gray)
+                Text(tr("المراوح تُحسب مع ساعات تشغيل المبردات.", "Fans are counted with cooler running hours."), fontSize = 12.sp, color = Color.Gray)
 
-                Text("التوسعة والحجابين", fontWeight = FontWeight.Bold)
+                Text(tr("التوسعة والحجابين", "Expansion and curtains"), fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Field("مراحل التوسعة", stages, { stages = it }, Icons.Rounded.ViewWeek, Modifier.weight(1f))
-                    Field("بين الحجابين (م)", gap, { gap = it }, Icons.Rounded.SwapHoriz, Modifier.weight(1f), KeyboardType.Decimal)
+                    Field(tr("مراحل التوسعة", "Expansion stages"), stages, { stages = it }, Icons.Rounded.ViewWeek, Modifier.weight(1f))
+                    Field(tr("بين الحجابين (م)", "Curtain gap (m)"), gap, { gap = it }, Icons.Rounded.SwapHoriz, Modifier.weight(1f), KeyboardType.Decimal)
                 }
-                if (draft.length > 0) Text("كل مرحلة ${fmt(Math.round(draft.length / draft.stages * 10) / 10.0)} م. " +
-                    "الحجاب الثاني خلف الأول بـ ${fmt(draft.gap)} م ليحفظ الحرارة.", fontSize = 12.sp, color = Color.Gray)
+                if (draft.length > 0) Text(tr("كل مرحلة ${fmt(Math.round(draft.length / draft.stages * 10) / 10.0)} م. ", "Each stage ${fmt(Math.round(draft.length / draft.stages * 10) / 10.0)} m. ") +
+                    tr("الحجاب الثاني خلف الأول بـ ${fmt(draft.gap)} م ليحفظ الحرارة.", "The second curtain is ${fmt(draft.gap)} m behind the first to keep the heat."), fontSize = 12.sp, color = Color.Gray)
 
                 if (canDelete && Role.isOwner) {
                     if (!confirm) TextButton({ confirm = true }) {
-                        Icon(Icons.Rounded.Delete, null, tint = Red); Text(" حذف المستودع", color = Red)
+                        Icon(Icons.Rounded.Delete, null, tint = Red); Text(tr(" حذف المستودع", " Delete warehouse"), color = Red)
                     } else Button(onDelete, colors = ButtonDefaults.buttonColors(containerColor = Red)) {
-                        Icon(Icons.Rounded.Warning, null); Text(" تأكيد: حذف المستودع وكل بياناته")
+                        Icon(Icons.Rounded.Warning, null); Text(tr(" تأكيد: حذف المستودع وكل بياناته", " Confirm: delete warehouse and all its data"))
                     }
                 }
             }
         },
-        confirmButton = { Button({ if (name.isNotBlank()) onSave(draft) }) { Text("حفظ") } },
-        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
+        confirmButton = { Button({ if (name.isNotBlank()) onSave(draft) }) { Text(tr("حفظ", "Save")) } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } }
     )
 }
 
@@ -739,23 +742,23 @@ private fun BroodingCard(s: UiState, onRecord: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.OpenInFull, null, tint = Brown)
-                Text("  مساحة التربية", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                Text(tr("  مساحة التربية", "  Brooding area"), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
                 FilledTonalButton(onRecord, shape = RoundedCornerShape(12.dp)) {
-                    Icon(Icons.Rounded.OpenInFull, null, modifier = Modifier.size(16.dp)); Text(" توسعة")
+                    Icon(Icons.Rounded.OpenInFull, null, modifier = Modifier.size(16.dp)); Text(tr(" توسعة", " Expand"))
                 }
             }
             WarehouseSketch(w, occ)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).background(Amber, CircleShape)); Text("مشغول", fontSize = 11.sp)
-                Box(Modifier.size(width = 14.dp, height = 3.dp).background(Color(0xFFB91C1C))); Text("الحجاب 1", fontSize = 11.sp)
-                Box(Modifier.size(width = 14.dp, height = 3.dp).background(Color(0xFF92400E))); Text("الحجاب 2 (+${fmt(w.gap)} م)", fontSize = 11.sp)
+                Box(Modifier.size(10.dp).background(Amber, CircleShape)); Text(tr("مشغول", "Occupied"), fontSize = 11.sp)
+                Box(Modifier.size(width = 14.dp, height = 3.dp).background(Color(0xFFB91C1C))); Text(tr("الحجاب 1", "Curtain 1"), fontSize = 11.sp)
+                Box(Modifier.size(width = 14.dp, height = 3.dp).background(Color(0xFF92400E))); Text(tr("الحجاب 2 (+${fmt(w.gap)} م)", "Curtain 2 (+${fmt(w.gap)} m)"), fontSize = 11.sp)
             }
             if (occ != null) {
                 val area = occ * w.width
-                Text("المشغول ${fmt(occ)} م من ${fmt(w.length)} م" + if (area > 0) " · ${fmt(Math.round(area).toDouble())} م² · " +
-                    "${fmt(Math.round(s.remaining / area * 10) / 10.0)} طائر/م²" else "", fontWeight = FontWeight.SemiBold)
-                Text(s.expansions.joinToString("  ←  ") { "يوم ${it.first}: ${fmt(it.second)} م" }, fontSize = 12.sp, color = Color.Gray)
-            } else Text("لم تُسجَّل مساحة التربية بعد. اضغط «توسعة» لتحديد الجزء المشغول.", fontSize = 13.sp, color = Color.Gray)
+                Text(tr("المشغول ${fmt(occ)} م من ${fmt(w.length)} م", "Occupied ${fmt(occ)} m of ${fmt(w.length)} m") + if (area > 0) tr(" · ${fmt(Math.round(area).toDouble())} م² · ", " · ${fmt(Math.round(area).toDouble())} m² · ") +
+                    tr("${fmt(Math.round(s.remaining / area * 10) / 10.0)} طائر/م²", "${fmt(Math.round(s.remaining / area * 10) / 10.0)} birds/m²") else "", fontWeight = FontWeight.SemiBold)
+                Text(s.expansions.joinToString("  ←  ") { tr("يوم ${it.first}: ${fmt(it.second)} م", "Day ${it.first}: ${fmt(it.second)} m") }, fontSize = 12.sp, color = Color.Gray)
+            } else Text(tr("لم تُسجَّل مساحة التربية بعد. اضغط «توسعة» لتحديد الجزء المشغول.", "Brooding area not recorded yet. Tap "Expand" to set the occupied part."), fontSize = 13.sp, color = Color.Gray)
         }
     }
 }
@@ -767,27 +770,27 @@ private fun ExpansionDialog(w: Warehouse, current: Double?, birds: Int, onDismis
     val l = len.toDoubleOrNull()?.coerceIn(0.0, w.length) ?: 0.0
     AlertDialog(onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.OpenInFull, null, tint = Brown) },
-        title = { Text("تسجيل توسعة") },
+        title = { Text(tr("تسجيل توسعة", "Record expansion")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("اختر مرحلة أو اكتب الطول المشغول بعد نقل الحجاب.", fontSize = 13.sp, color = Color.Gray)
+                Text(tr("اختر مرحلة أو اكتب الطول المشغول بعد نقل الحجاب.", "Choose a stage or enter the occupied length after moving the curtain."), fontSize = 13.sp, color = Color.Gray)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (1..w.stages).forEach { k ->
                         val v = Math.round(w.stageLength(k) * 10) / 10.0
-                        FilterChip(l == v, { len = fmt(v) }, { Text(if (k == w.stages) "كامل ${fmt(v)} م" else "مرحلة $k: ${fmt(v)} م") })
+                        FilterChip(l == v, { len = fmt(v) }, { Text(if (k == w.stages) tr("كامل ${fmt(v)} م", "Full ${fmt(v)} m") else tr("مرحلة $k: ${fmt(v)} م", "Stage $k: ${fmt(v)} m")) })
                     }
                 }
-                Field("الطول المشغول (م)", len, { len = it }, Icons.Rounded.Straighten, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Field(tr("الطول المشغول (م)", "Occupied length (m)"), len, { len = it }, Icons.Rounded.Straighten, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                 if (l > 0) {
                     WarehouseSketch(w, l)
                     val area = l * w.width
-                    if (area > 0) Text("${fmt(Math.round(area).toDouble())} م² · ${fmt(Math.round(birds / area * 10) / 10.0)} طائر/م²", fontWeight = FontWeight.SemiBold)
-                    if (l < w.length) Text("الحجاب الأول عند ${fmt(l)} م، والثاني عند ${fmt(minOf(l + w.gap, w.length))} م", fontSize = 12.sp, color = Color.Gray)
+                    if (area > 0) Text(tr("${fmt(Math.round(area).toDouble())} م² · ${fmt(Math.round(birds / area * 10) / 10.0)} طائر/م²", "${fmt(Math.round(area).toDouble())} m² · ${fmt(Math.round(birds / area * 10) / 10.0)} birds/m²"), fontWeight = FontWeight.SemiBold)
+                    if (l < w.length) Text(tr("الحجاب الأول عند ${fmt(l)} م، والثاني عند ${fmt(minOf(l + w.gap, w.length))} م", "First curtain at ${fmt(l)} m, second at ${fmt(minOf(l + w.gap, w.length))} m"), fontSize = 12.sp, color = Color.Gray)
                 }
             }
         },
-        confirmButton = { Button({ if (l > 0) onSave(l) }) { Text("حفظ التوسعة") } },
-        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
+        confirmButton = { Button({ if (l > 0) onSave(l) }) { Text(tr("حفظ التوسعة", "Save expansion")) } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } })
 }
 
 /** يوم الانتقال من الشربات المحمولة إلى الأوتوماتيكية (العامل أو صاحب العمل) */
@@ -796,27 +799,27 @@ private fun DrinkerDialog(c: Cycle, onDismiss: () -> Unit, onSave: (Int) -> Unit
     var day by remember { mutableIntStateOf(c.drinkerSwitchDay) }
     AlertDialog(onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.WaterDrop, null, tint = Blue) },
-        title = { Text("الشربات") },
+        title = { Text(tr("الشربات", "Drinkers")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("شربات محمولة في الأيام الأولى، ثم الأوتوماتيكية.")
+                Text(tr("شربات محمولة في الأيام الأولى، ثم الأوتوماتيكية.", "Portable drinkers in the first days, then automatic."))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("المحمولة حتى اليوم", Modifier.weight(1f))
+                    Text(tr("المحمولة حتى اليوم", "Portable until day"), Modifier.weight(1f))
                     FilledTonalIconButton({ if (day > 1) day-- }) { Icon(Icons.Rounded.Remove, null) }
                     Text("$day", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp))
                     FilledIconButton({ if (day < 30) day++ }) { Icon(Icons.Rounded.Add, null) }
                 }
-                Text("الأوتوماتيكية من اليوم ${day + 1}", color = Blue, fontWeight = FontWeight.SemiBold)
-                Text("المقترح: ${c.manualDrinkers} شربة محمولة (شربة لكل 80 كتكوت تقريباً)", fontSize = 12.sp, color = Color.Gray)
+                Text(tr("الأوتوماتيكية من اليوم ${day + 1}", "Automatic from day ${day + 1}"), color = Blue, fontWeight = FontWeight.SemiBold)
+                Text(tr("المقترح: ${c.manualDrinkers} شربة محمولة (شربة لكل 80 كتكوت تقريباً)", "Suggested: ${c.manualDrinkers} portable drinkers (one per ~80 chicks)"), fontSize = 12.sp, color = Color.Gray)
             }
         },
-        confirmButton = { Button({ onSave(day) }) { Text("حفظ") } },
-        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
+        confirmButton = { Button({ onSave(day) }) { Text(tr("حفظ", "Save")) } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } })
 }
 
 @Composable
 private fun StartCycleCard(onStart: (String, Int, Int) -> Unit, onCancel: (() -> Unit)?) {
-    var name by remember { mutableStateOf("دورة ${Dates.format(Dates.todayEpoch())}") }
+    var name by remember { mutableStateOf(tr("دورة ${Dates.format(Dates.todayEpoch())}", "Cycle ${Dates.format(Dates.todayEpoch())}")) }
     var age by remember { mutableStateOf("1") }
     var birds by remember { mutableStateOf("") }
     Column(
@@ -824,17 +827,17 @@ private fun StartCycleCard(onStart: (String, Int, Int) -> Unit, onCancel: (() ->
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Image(androidx.compose.ui.res.painterResource(R.drawable.ic_logo), null, Modifier.size(56.dp))
-        Text("بداية تربية جديدة", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text("سجّل مرة واحدة فقط، وبعدها الأيام تتحرك تلقائياً حتى البيع", color = Color.White.copy(.9f))
+        Text(tr("بداية تربية جديدة", "Start a new cycle"), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(tr("سجّل مرة واحدة فقط، وبعدها الأيام تتحرك تلقائياً حتى البيع", "Record once, then days advance automatically until the sale"), color = Color.White.copy(.9f))
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Field("اسم الدورة", name, { name = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
-                Field("عدد الكتاكيت", birds, { birds = it }, Icons.Rounded.Pets, Modifier.fillMaxWidth())
-                Field("عمر الكتاكيت اليوم (1 = دخلت اليوم)", age, { age = it }, Icons.Rounded.CalendarToday, Modifier.fillMaxWidth())
+                Field(tr("اسم الدورة", "Cycle name"), name, { name = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
+                Field(tr("عدد الكتاكيت", "Chicks count"), birds, { birds = it }, Icons.Rounded.Pets, Modifier.fillMaxWidth())
+                Field(tr("عمر الكتاكيت اليوم (1 = دخلت اليوم)", "Chicks age today (1 = arrived today)"), age, { age = it }, Icons.Rounded.CalendarToday, Modifier.fillMaxWidth())
                 Button(onClick = { onStart(name, (age.toIntOrNull() ?: 1).coerceAtLeast(1), birds.toIntOrNull() ?: 0) },
                     enabled = (birds.toIntOrNull() ?: 0) > 0, modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.PlayArrow, null); Text(" ابدأ") }
-                if (onCancel != null) TextButton(onCancel, Modifier.fillMaxWidth()) { Text("إلغاء") }
+                    shape = RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.PlayArrow, null); Text(tr(" ابدأ", " Start")) }
+                if (onCancel != null) TextButton(onCancel, Modifier.fillMaxWidth()) { Text(tr("إلغاء", "Cancel")) }
             }
         }
     }
@@ -852,55 +855,55 @@ private fun Header(s: UiState, u: FeedUnit, onDrinker: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text(c.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Surface(shape = RoundedCornerShape(50), color = Color.White.copy(.25f)) {
-                    Text(if (c.isActive) "جارية" else "مُباعة", color = Color.White, fontSize = 12.sp,
+                    Text(if (c.isActive) tr("جارية", "Active") else tr("مُباعة", "Sold"), color = Color.White, fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Text("العمر: اليوم ${c.age} — $label", color = Color.White.copy(.9f))
-            Text("$remaining $label حيّة", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+            Text(tr("العمر: اليوم ${c.age} — $label", "Age: day ${c.age} — $label"), color = Color.White.copy(.9f))
+            Text(tr("$remaining $label حيّة", "$remaining $label alive"), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
             s.items.firstOrNull()?.takeIf { it.highMortality }?.let { t -> t.mortality?.let { m ->
-                IconLine(Icons.Rounded.Warning, "نفوق مرتفع اليوم: ${t.record?.day?.dead} (${fmt(Math.round(m * 10) / 10.0)}%)", Color.White)
+                IconLine(Icons.Rounded.Warning, tr("نفوق مرتفع اليوم: ${t.record?.day?.dead} (${fmt(Math.round(m * 10) / 10.0)}%)", "High mortality today: ${t.record?.day?.dead} (${fmt(Math.round(m * 10) / 10.0)}%)"), Color.White)
             } }
             s.warehouse?.takeIf { it.area > 0 }?.let { w ->
                 val density = s.remaining / w.area
                 IconLine(if (w.isArched) Icons.Rounded.Roofing else Icons.Rounded.Warehouse,
-                    "${w.typeLabel} · ${fmt(Math.round(w.area).toDouble())} م² · ${fmt(Math.round(density * 10) / 10.0)} طائر/م²", Color.White)
+                    tr("${w.typeLabel} · ${fmt(Math.round(w.area).toDouble())} م² · ${fmt(Math.round(density * 10) / 10.0)} طائر/م²", "${w.typeLabel} · ${fmt(Math.round(w.area).toDouble())} m² · ${fmt(Math.round(density * 10) / 10.0)} birds/m²"), Color.White)
             }
             if (c.isActive) Row(Modifier.clickable(onClick = onDrinker), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.WaterDrop, null, tint = Color.White, modifier = Modifier.size(16.dp))
                 Text(" " + when {
-                    c.age <= c.drinkerSwitchDay -> "شربات محمولة حتى اليوم ${c.drinkerSwitchDay} (${c.manualDrinkers} شربة)"
-                    c.age == c.drinkerSwitchDay + 1 -> "اليوم: الانتقال إلى الشربات الأوتوماتيكية"
-                    else -> "شربات أوتوماتيكية منذ اليوم ${c.drinkerSwitchDay + 1}"
+                    c.age <= c.drinkerSwitchDay -> tr("شربات محمولة حتى اليوم ${c.drinkerSwitchDay} (${c.manualDrinkers} شربة)", "Portable drinkers until day ${c.drinkerSwitchDay} (${c.manualDrinkers} drinkers)")
+                    c.age == c.drinkerSwitchDay + 1 -> tr("اليوم: الانتقال إلى الشربات الأوتوماتيكية", "Today: switch to automatic drinkers")
+                    else -> tr("شربات أوتوماتيكية منذ اليوم ${c.drinkerSwitchDay + 1}", "Automatic drinkers since day ${c.drinkerSwitchDay + 1}")
                 }, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Icon(Icons.Rounded.Edit, null, tint = Color.White.copy(.7f), modifier = Modifier.padding(start = 4.dp).size(14.dp))
             }
             s.weight?.let { w ->
-                IconLine(Icons.Rounded.Scale, "الوزن ${w.grams} غ (يوم ${w.day}) · المعيار ${w.ref} غ" +
+                IconLine(Icons.Rounded.Scale, tr("الوزن ${w.grams} غ (يوم ${w.day}) · المعيار ${w.ref} غ", "Weight ${w.grams} g (day ${w.day}) · reference ${w.ref} g") +
                     (w.fcr?.let { " · FCR ${fmt(Math.round(it * 100) / 100.0)}" } ?: ""), Color.White)
             }
             if (c.isActive) VACCINE_DAYS.firstOrNull { it >= c.age }?.let { v ->
-                IconLine(Icons.Rounded.Vaccines, if (v == c.age) "اليوم موعد الفكسين" else "الفكسين القادم: اليوم $v (بعد ${v - c.age} أيام)", Color.White)
+                IconLine(Icons.Rounded.Vaccines, if (v == c.age) tr("اليوم موعد الفكسين", "Vaccine due today") else tr("الفكسين القادم: اليوم $v (بعد ${v - c.age} أيام)", "Next vaccine: day $v (in ${v - c.age} days)"), Color.White)
             } else {
-                IconLine(Icons.Rounded.Payments, if (Role.isOwner) "بيع ${c.soldCount} بمبلغ ${fmt(c.soldAmount)} دج — ${Dates.format(c.soldEpochDay!!)}"
-                    else "مُباعة في ${Dates.format(c.soldEpochDay!!)}", Color.White)
+                IconLine(Icons.Rounded.Payments, if (Role.isOwner) tr("بيع ${c.soldCount} بمبلغ ${fmt(c.soldAmount)} دج — ${Dates.format(c.soldEpochDay!!)}", "Sold ${c.soldCount} for ${fmt(c.soldAmount)} DA — ${Dates.format(c.soldEpochDay!!)}")
+                    else tr("مُباعة في ${Dates.format(c.soldEpochDay!!)}", "Sold on ${Dates.format(c.soldEpochDay!!)}"), Color.White)
                 val gap = c.saleGap(s.remaining)
-                if (gap != 0 && Role.isOwner) IconLine(Icons.Rounded.SearchOff, if (gap > 0) "مفقود عند البيع: $gap طائر" else "زيادة عند البيع: ${-gap}", Color.White)
+                if (gap != 0 && Role.isOwner) IconLine(Icons.Rounded.SearchOff, if (gap > 0) tr("مفقود عند البيع: $gap طائر", "Missing at sale: $gap birds") else tr("زيادة عند البيع: ${-gap}", "Surplus at sale: ${-gap}"), Color.White)
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MiniStat("البداية", "${c.initialBirds}", Modifier.weight(1f))
-                MiniStat("الميت", "${s.totalDead}", Modifier.weight(1f))
-                MiniStat("أكل (${u.short})", fmt(u.fromKg(s.totalFeed)), Modifier.weight(1f))
-                MiniStat("مصروف", fmt(s.totalExpense), Modifier.weight(1f))
+                MiniStat(tr("البداية", "Start"), "${c.initialBirds}", Modifier.weight(1f))
+                MiniStat(tr("الميت", "Dead"), "${s.totalDead}", Modifier.weight(1f))
+                MiniStat(tr("أكل (${u.short})", "Feed (${u.short})"), fmt(u.fromKg(s.totalFeed)), Modifier.weight(1f))
+                MiniStat(tr("مصروف", "Expense"), fmt(s.totalExpense), Modifier.weight(1f))
             }
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MiniStat("حالات مرض", "${s.diseaseCases}", Modifier.weight(1f))
-                MiniStat("آخر تنظيف", s.lastCleaningDay?.let { "يوم $it" } ?: "—", Modifier.weight(1f))
-                MiniStat("نجارة (كيس)", "${s.litterBags}", Modifier.weight(1f))
-                if (s.warehouse?.cityGas != true) MiniStat("غاز منتهٍ", "${s.totalGas}", Modifier.weight(1f))
+                MiniStat(tr("حالات مرض", "Disease cases"), "${s.diseaseCases}", Modifier.weight(1f))
+                MiniStat(tr("آخر تنظيف", "Last cleaning"), s.lastCleaningDay?.let { tr("يوم $it", "Day $it") } ?: "—", Modifier.weight(1f))
+                MiniStat(tr("نجارة (كيس)", "Shavings (bags)"), "${s.litterBags}", Modifier.weight(1f))
+                if (s.warehouse?.cityGas != true) MiniStat(tr("غاز منتهٍ", "Gas used"), "${s.totalGas}", Modifier.weight(1f))
             }
         }
     }
@@ -932,28 +935,28 @@ private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean,
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text((if (isToday) "اليوم · " else "") + "اليوم ${d.dayNumber} · ${d.label}", fontWeight = FontWeight.Bold)
+                    Text((if (isToday) tr("اليوم · ", "Today · ") else "") + tr("اليوم ${d.dayNumber} · ${d.label}", "Day ${d.dayNumber} · ${d.label}"), fontWeight = FontWeight.Bold)
                     Text(d.date, color = Color.Gray, fontSize = 12.sp)
                 }
-                if (d.highMortality) Icon(Icons.Rounded.Warning, "نفوق مرتفع", tint = Red)
-                if ((r?.avgWeight ?: 0) > 0) Icon(Icons.Rounded.Scale, "وزن", tint = Blue)
-                if (d.isVaccineDay) Icon(Icons.Rounded.Vaccines, "فكسين", tint = Purple)
-                if ((r?.occupiedLength ?: 0.0) > 0) Icon(Icons.Rounded.OpenInFull, "توسعة", tint = Brown)
-                if (d.dayNumber == drinkerDay + 1) Icon(Icons.Rounded.WaterDrop, "الشربات الأوتوماتيكية", tint = Blue)
-                if (r == null) Icon(Icons.Rounded.EditNote, "لم يُسجّل", tint = Color.Gray)
-                if (locked) Icon(Icons.Rounded.Lock, "مقفل", tint = Color.Gray)
+                if (d.highMortality) Icon(Icons.Rounded.Warning, tr("نفوق مرتفع", "High mortality"), tint = Red)
+                if ((r?.avgWeight ?: 0) > 0) Icon(Icons.Rounded.Scale, tr("وزن", "Weight"), tint = Blue)
+                if (d.isVaccineDay) Icon(Icons.Rounded.Vaccines, tr("فكسين", "Vaccine"), tint = Purple)
+                if ((r?.occupiedLength ?: 0.0) > 0) Icon(Icons.Rounded.OpenInFull, tr("توسعة", "Expansion"), tint = Brown)
+                if (d.dayNumber == drinkerDay + 1) Icon(Icons.Rounded.WaterDrop, tr("الشربات الأوتوماتيكية", "Automatic drinkers"), tint = Blue)
+                if (r == null) Icon(Icons.Rounded.EditNote, tr("لم يُسجّل", "Not recorded"), tint = Color.Gray)
+                if (locked) Icon(Icons.Rounded.Lock, tr("مقفل", "Locked"), tint = Color.Gray)
             }
             if (r == null) {
-                Text(if (d.isVaccineDay) "يوم الفكسين — اضغط لتسجيله" else "لم يُسجّل بعد — اضغط للتسجيل",
+                Text(if (d.isVaccineDay) tr("يوم الفكسين — اضغط لتسجيله", "Vaccine day — tap to record") else tr("لم يُسجّل بعد — اضغط للتسجيل", "Not recorded yet — tap to record"),
                     color = if (d.isVaccineDay) Purple else Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                 return@Column
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Stat(Icons.Rounded.Pets, "المتبقي", "${d.birdsRemaining}", Green, Modifier.weight(1f))
-                Stat(Icons.Rounded.HeartBroken, "الميت", "${r.dead}", Red, Modifier.weight(1f))
-                Stat(Icons.Rounded.Grass, "أكل (${u.short})", fmt(u.fromKg(r.feedConsumed)), Amber, Modifier.weight(1f))
-                if (!cityGas) Stat(Icons.Rounded.LocalFireDepartment, "غاز انتهى", "${r.gasCylinders}", Orange, Modifier.weight(1f))
+                Stat(Icons.Rounded.Pets, tr("المتبقي", "Remaining"), "${d.birdsRemaining}", Green, Modifier.weight(1f))
+                Stat(Icons.Rounded.HeartBroken, tr("الميت", "Dead"), "${r.dead}", Red, Modifier.weight(1f))
+                Stat(Icons.Rounded.Grass, tr("أكل (${u.short})", "Feed (${u.short})"), fmt(u.fromKg(r.feedConsumed)), Amber, Modifier.weight(1f))
+                if (!cityGas) Stat(Icons.Rounded.LocalFireDepartment, tr("غاز انتهى", "Gas used"), "${r.gasCylinders}", Orange, Modifier.weight(1f))
             }
             d.record.meds.forEach { m ->
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -972,7 +975,7 @@ private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean,
             }
             if (r.expense > 0) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Payments, null, tint = Green, modifier = Modifier.size(18.dp))
-                Text("  مصروف العامل: ${fmt(r.expense)} دج" + if (r.expenseNote.isNotBlank()) " (${r.expenseNote})" else "",
+                Text(tr("  مصروف العامل: ${fmt(r.expense)} دج", "  Worker expense: ${fmt(r.expense)} DA") + if (r.expenseNote.isNotBlank()) " (${r.expenseNote})" else "",
                     fontSize = 13.sp)
             }
         }
@@ -1057,49 +1060,49 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
     Dialog(onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        CompositionLocalProvider(LocalLayoutDirection provides (if (Lang.en) LayoutDirection.Ltr else LayoutDirection.Rtl)) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Amber, Brown))).padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onDismiss) { Icon(Icons.Rounded.Close, "إغلاق", tint = Color.White) }
+                IconButton(onDismiss) { Icon(Icons.Rounded.Close, tr("إغلاق", "Close"), tint = Color.White) }
                 Column(Modifier.weight(1f)) {
-                    Text("اليوم ${item.dayNumber} · ${item.label}", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(tr("اليوم ${item.dayNumber} · ${item.label}", "Day ${item.dayNumber} · ${item.label}"), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Text(item.date, fontSize = 12.sp, color = Color.White.copy(.85f))
                 }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp, 12.dp, 20.dp, 32.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (item.isVaccineDay) IconLine(Icons.Rounded.Vaccines, "اليوم ${item.dayNumber} هو يوم الفكسين", Purple)
-                if (item.dayNumber == cycle.drinkerSwitchDay + 1) IconLine(Icons.Rounded.WaterDrop, "اليوم: الانتقال إلى الشربات الأوتوماتيكية", Blue)
-                else if (item.dayNumber <= cycle.drinkerSwitchDay) IconLine(Icons.Rounded.WaterDrop, "شربات محمولة (${cycle.manualDrinkers} شربة مقترحة)", Blue)
+                if (item.isVaccineDay) IconLine(Icons.Rounded.Vaccines, tr("اليوم ${item.dayNumber} هو يوم الفكسين", "Day ${item.dayNumber} is a vaccine day"), Purple)
+                if (item.dayNumber == cycle.drinkerSwitchDay + 1) IconLine(Icons.Rounded.WaterDrop, tr("اليوم: الانتقال إلى الشربات الأوتوماتيكية", "Today: switch to automatic drinkers"), Blue)
+                else if (item.dayNumber <= cycle.drinkerSwitchDay) IconLine(Icons.Rounded.WaterDrop, tr("شربات محمولة (${cycle.manualDrinkers} شربة مقترحة)", "Portable drinkers (${cycle.manualDrinkers} suggested)"), Blue)
 
-                Section(Icons.Rounded.Pets, "القطيع ($label)", Green)
-                Text("العدد في بداية اليوم: ${item.birdsStart}", color = Color.Gray)
-                Field("الميت اليوم", dead, { dead = it }, Icons.Rounded.HeartBroken, Modifier.fillMaxWidth())
-                Text("المتبقي الكلي: $remainingBirds $label", color = Green, fontWeight = FontWeight.Bold)
-                Field("متوسط وزن العيّنة (غ) — اختياري", weight, { weight = it }, Icons.Rounded.Scale, Modifier.fillMaxWidth())
-                Text("زن 10 طيور أو أكثر واقسم على عددها. المعيار التقريبي لليوم ${item.dayNumber}: ${refWeight(item.dayNumber)} غ",
+                Section(Icons.Rounded.Pets, tr("القطيع ($label)", "Flock ($label)"), Green)
+                Text(tr("العدد في بداية اليوم: ${item.birdsStart}", "Count at start of day: ${item.birdsStart}"), color = Color.Gray)
+                Field(tr("الميت اليوم", "Dead today"), dead, { dead = it }, Icons.Rounded.HeartBroken, Modifier.fillMaxWidth())
+                Text(tr("المتبقي الكلي: $remainingBirds $label", "Total remaining: $remainingBirds $label"), color = Green, fontWeight = FontWeight.Bold)
+                Field(tr("متوسط وزن العيّنة (غ) — اختياري", "Average sample weight (g) — optional"), weight, { weight = it }, Icons.Rounded.Scale, Modifier.fillMaxWidth())
+                Text(tr("زن 10 طيور أو أكثر واقسم على عددها. المعيار التقريبي لليوم ${item.dayNumber}: ${refWeight(item.dayNumber)} غ", "Weigh 10 or more birds and divide by their number. Approx. reference for day ${item.dayNumber}: ${refWeight(item.dayNumber)} g"),
                     fontSize = 12.sp, color = Color.Gray)
 
-                Section(Icons.Rounded.Grass, "الأكل (${u.label})", Amber)
+                Section(Icons.Rounded.Grass, tr("الأكل (${u.label})", "Feed (${u.label})"), Amber)
                 UnitSelector(u, switchUnit)
-                Field("الأكل الذي انتهى اليوم", feedUsed, { feedUsed = it }, Icons.Rounded.RestaurantMenu, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Field(tr("الأكل الذي انتهى اليوم", "Feed used today"), feedUsed, { feedUsed = it }, Icons.Rounded.RestaurantMenu, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                 BagButtons(u, feedUsed) { feedUsed = it }
-                IconLine(Icons.Rounded.Inventory2, "المخزون بعد اليوم: ${fmt(u.fromKg(feedAfter))} ${u.short}",
+                IconLine(Icons.Rounded.Inventory2, tr("المخزون بعد اليوم: ${fmt(u.fromKg(feedAfter))} ${u.short}", "Stock after today: ${fmt(u.fromKg(feedAfter))} ${u.short}"),
                     if (feedAfter <= 0) Red else Green)
 
                 if (!cityGas) {
-                    Section(Icons.Rounded.LocalFireDepartment, "الغاز", Orange)
+                    Section(Icons.Rounded.LocalFireDepartment, tr("الغاز", "Gas"), Orange)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("اسطوانات انتهت اليوم", Modifier.weight(1f))
+                        Text(tr("اسطوانات انتهت اليوم", "Cylinders emptied today"), Modifier.weight(1f))
                         FilledTonalIconButton({ if (gas > 0) gas-- }) { Icon(Icons.Rounded.Remove, null) }
                         Text("$gas", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp))
                         FilledIconButton({ gas++ }) { Icon(Icons.Rounded.Add, null) }
                     }
-                    IconLine(Icons.Rounded.Inventory2, "اسطوانات ممتلئة متبقية: ${fmt(gasAfter)}", if (gasAfter <= 0) Red else Green)
+                    IconLine(Icons.Rounded.Inventory2, tr("اسطوانات ممتلئة متبقية: ${fmt(gasAfter)}", "Full cylinders left: ${fmt(gasAfter)}"), if (gasAfter <= 0) Red else Green)
                 }
 
-                Section(Icons.Rounded.Medication, "الأدوية", Purple)
+                Section(Icons.Rounded.Medication, tr("الأدوية", "Medicines"), Purple)
                 meds.forEach { m ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (m.type == MedType.VACCINE) Icons.Rounded.Vaccines else Icons.Rounded.Medication, null, tint = Purple)
@@ -1111,33 +1114,33 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MedType.entries.forEach { t -> FilterChip(medType == t, { medType = t }, { Text(t.label) }) }
                 }
-                Field("اسم الدواء", medName, { medName = it }, Icons.Rounded.Medication, Modifier.fillMaxWidth(), KeyboardType.Text)
+                Field(tr("اسم الدواء", "Medicine name"), medName, { medName = it }, Icons.Rounded.Medication, Modifier.fillMaxWidth(), KeyboardType.Text)
                 if (s.medStock.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     s.medStock.forEach { m ->
-                        SuggestionChip({ medName = m.name; medUnit = m.unit }, { Text("${m.name} (${fmt(m.stock)} ${m.unit})") },
+                        SuggestionChip({ medName = m.name; medUnit = m.unit }, { Text("${m.name} (${fmt(m.stock)} ${tv(m.unit)})") },
                             icon = { Icon(Icons.Rounded.Inventory2, null, modifier = Modifier.size(16.dp)) })
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Field("المقدار", medAmount, { medAmount = it }, Icons.Rounded.Science, Modifier.weight(1f), KeyboardType.Decimal)
-                    listOf("غ", "مل").forEach { u -> FilterChip(medUnit == u, { medUnit = u }, { Text(u) }) }
+                    Field(tr("المقدار", "Amount"), medAmount, { medAmount = it }, Icons.Rounded.Science, Modifier.weight(1f), KeyboardType.Decimal)
+                    listOf("غ", "مل").forEach { u -> FilterChip(medUnit == u, { medUnit = u }, { Text(tv(u)) }) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Field("لكل (لتر ماء)", medPer, { medPer = it }, Icons.Rounded.WaterDrop, Modifier.weight(1f), KeyboardType.Decimal)
-                    Field("ماء اليوم (لتر)", medWater, { medWater = it }, Icons.Rounded.WaterDrop, Modifier.weight(1f), KeyboardType.Decimal)
+                    Field(tr("لكل (لتر ماء)", "Per (liters of water)"), medPer, { medPer = it }, Icons.Rounded.WaterDrop, Modifier.weight(1f), KeyboardType.Decimal)
+                    Field(tr("ماء اليوم (لتر)", "Water today (liters)"), medWater, { medWater = it }, Icons.Rounded.WaterDrop, Modifier.weight(1f), KeyboardType.Decimal)
                 }
                 val preview = Medicine(dayId = 0, name = "", dose = "", type = medType,
                     amount = medAmount.toDoubleOrNull() ?: 0.0, perLiters = medPer.toDoubleOrNull() ?: 100.0,
                     waterLiters = medWater.toDoubleOrNull() ?: 0.0)
                 if (preview.amount > 0 && preview.waterLiters > 0)
-                    IconLine(Icons.Rounded.Calculate, "الكمية المطلوبة: ${fmt(preview.required)} $medUnit لـ ${fmt(preview.waterLiters)} لتر", Blue)
-                OutlinedTextField(medDose, { medDose = it }, Modifier.fillMaxWidth(), label = { Text("ملاحظة على الدواء") },
+                    IconLine(Icons.Rounded.Calculate, tr("الكمية المطلوبة: ${fmt(preview.required)} ${tv(medUnit)} لـ ${fmt(preview.waterLiters)} لتر", "Required amount: ${fmt(preview.required)} ${tv(medUnit)} for ${fmt(preview.waterLiters)} liters"), Blue)
+                OutlinedTextField(medDose, { medDose = it }, Modifier.fillMaxWidth(), label = { Text(tr("ملاحظة على الدواء", "Note about the medicine")) },
                     leadingIcon = { Icon(Icons.Rounded.Notes, null) }, minLines = 2, maxLines = 5,
                     shape = RoundedCornerShape(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FilledTonalButton(onClick = { takePhoto() }, shape = RoundedCornerShape(14.dp)) {
                         Icon(Icons.Rounded.PhotoCamera, null); Spacer(Modifier.width(6.dp))
-                        Text(if (medPhoto == null) "التقاط صورة للدواء" else "إعادة التقاط")
+                        Text(if (medPhoto == null) tr("التقاط صورة للدواء", "Take a photo of the medicine") else tr("إعادة التقاط", "Retake"))
                     }
                     medPhoto?.let { p ->
                         PhotoThumb(p, 56.dp)
@@ -1150,10 +1153,10 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                         medName = ""; medDose = ""; medAmount = ""; medWater = ""; medPhoto = null
                     }
                 }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("إضافة الدواء")
+                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("إضافة الدواء", "Add medicine"))
                 }
 
-                Section(Icons.Rounded.EditNote, "ملاحظات اليوم", Blue)
+                Section(Icons.Rounded.EditNote, tr("ملاحظات اليوم", "Day notes"), Blue)
                 notes.forEach { n ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(n.kind.icon(), null, tint = n.kind.color())
@@ -1174,30 +1177,30 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 }
                 when (noteKind) {
                     NoteKind.DISEASE -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Field("اسم المرض", noteTitle, { noteTitle = it }, Icons.Rounded.Coronavirus, Modifier.weight(1.4f), KeyboardType.Text)
-                        Field("المصابة", noteCount, { noteCount = it }, Icons.Rounded.Pets, Modifier.weight(1f))
+                        Field(tr("اسم المرض", "Disease name"), noteTitle, { noteTitle = it }, Icons.Rounded.Coronavirus, Modifier.weight(1.4f), KeyboardType.Text)
+                        Field(tr("المصابة", "Affected"), noteCount, { noteCount = it }, Icons.Rounded.Pets, Modifier.weight(1f))
                     }
-                    NoteKind.CLEANING -> Field("نوع التنظيف", noteTitle, { noteTitle = it }, Icons.Rounded.CleaningServices, Modifier.fillMaxWidth(), KeyboardType.Text)
+                    NoteKind.CLEANING -> Field(tr("نوع التنظيف", "Cleaning type"), noteTitle, { noteTitle = it }, Icons.Rounded.CleaningServices, Modifier.fillMaxWidth(), KeyboardType.Text)
                     NoteKind.LITTER, NoteKind.STRAW -> {
                         val sk = if (noteKind == NoteKind.LITTER) StockKind.LITTER else StockKind.STRAW
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (sk == StockKind.LITTER) "أكياس فُرشت اليوم" else "قطع تبن فُرشت اليوم", Modifier.weight(1f))
+                            Text(if (sk == StockKind.LITTER) tr("أكياس فُرشت اليوم", "Bags spread today") else tr("قطع تبن فُرشت اليوم", "Straw pieces spread today"), Modifier.weight(1f))
                             FilledTonalIconButton({ noteCount = ((noteCount.toIntOrNull() ?: 0) - 1).coerceAtLeast(0).toString() }) { Icon(Icons.Rounded.Remove, null) }
                             Text(noteCount.ifEmpty { "0" }, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp))
                             FilledIconButton({ noteCount = ((noteCount.toIntOrNull() ?: 0) + 1).toString() }) { Icon(Icons.Rounded.Add, null) }
                         }
                         val left = (s.stockOf(sk)?.stock ?: 0.0) - (noteCount.toIntOrNull() ?: 0) -
                             notes.filter { it.kind == noteKind }.sumOf { it.count } + (item.record?.notes?.filter { it.kind == noteKind }?.sumOf { it.count } ?: 0)
-                        IconLine(Icons.Rounded.Inventory2, "المتبقي في المخزون: ${fmt(left)} ${sk.unit}", if (left <= 0) Red else Green)
+                        IconLine(Icons.Rounded.Inventory2, tr("المتبقي في المخزون: ${fmt(left)} ${tv(sk.unit)}", "Left in stock: ${fmt(left)} ${tv(sk.unit)}"), if (left <= 0) Red else Green)
                     }
                     NoteKind.OBSERVATION -> {}
                 }
-                OutlinedTextField(noteText, { noteText = it }, Modifier.fillMaxWidth(), label = { Text("الملاحظة") },
+                OutlinedTextField(noteText, { noteText = it }, Modifier.fillMaxWidth(), label = { Text(tr("الملاحظة", "Note")) },
                     leadingIcon = { Icon(Icons.Rounded.Notes, null) }, minLines = 2, maxLines = 5, shape = RoundedCornerShape(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FilledTonalButton(onClick = { takePhotoFor(true) }, shape = RoundedCornerShape(14.dp)) {
                         Icon(Icons.Rounded.PhotoCamera, null); Spacer(Modifier.width(6.dp))
-                        Text(if (notePhoto == null) "صورة" else "إعادة التقاط")
+                        Text(if (notePhoto == null) tr("صورة", "Photo") else tr("إعادة التقاط", "Retake"))
                     }
                     notePhoto?.let { p ->
                         PhotoThumb(p, 56.dp)
@@ -1217,23 +1220,23 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                         noteTitle = ""; noteCount = ""; noteAmount = ""; noteText = ""; notePhoto = null
                     }
                 }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("إضافة ${noteKind.label}")
+                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("إضافة ${noteKind.label}", "Add ${noteKind.label}"))
                 }
 
                 s.warehouse?.takeIf { it.hasElectric }?.let { w ->
-                    Section(Icons.Rounded.Bolt, "الكهرباء", Color(0xFFCA8A04))
+                    Section(Icons.Rounded.Bolt, tr("الكهرباء", "Electricity"), Color(0xFFCA8A04))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (w.leds > 0) Field("ساعات الإضاءة", lightH, { lightH = it }, Icons.Rounded.Lightbulb, Modifier.weight(1f), KeyboardType.Decimal)
-                        if (w.coolers > 0 || w.fans > 0) Field("ساعات التبريد", coolH, { coolH = it }, Icons.Rounded.AcUnit, Modifier.weight(1f), KeyboardType.Decimal)
+                        if (w.leds > 0) Field(tr("ساعات الإضاءة", "Lighting hours"), lightH, { lightH = it }, Icons.Rounded.Lightbulb, Modifier.weight(1f), KeyboardType.Decimal)
+                        if (w.coolers > 0 || w.fans > 0) Field(tr("ساعات التبريد", "Cooling hours"), coolH, { coolH = it }, Icons.Rounded.AcUnit, Modifier.weight(1f), KeyboardType.Decimal)
                     }
                     val k = w.kwh(lightH.toDoubleOrNull() ?: 0.0, coolH.toDoubleOrNull() ?: 0.0)
-                    if (k > 0) IconLine(Icons.Rounded.Bolt, "الاستهلاك التقديري: ${fmt(Math.round(k * 10) / 10.0)} ك.و.س" +
-                        (if (Role.isOwner && Settings.kwhPrice > 0) " ≈ ${fmt(Math.round(k * Settings.kwhPrice).toDouble())} دج" else ""), Color(0xFFCA8A04))
+                    if (k > 0) IconLine(Icons.Rounded.Bolt, tr("الاستهلاك التقديري: ${fmt(Math.round(k * 10) / 10.0)} ك.و.س", "Estimated consumption: ${fmt(Math.round(k * 10) / 10.0)} kWh") +
+                        (if (Role.isOwner && Settings.kwhPrice > 0) tr(" ≈ ${fmt(Math.round(k * Settings.kwhPrice).toDouble())} دج", " ≈ ${fmt(Math.round(k * Settings.kwhPrice).toDouble())} DA") else ""), Color(0xFFCA8A04))
                 }
 
-                Section(Icons.Rounded.Payments, "مصروف العامل (دج)", Green)
-                Field("المبلغ", expense, { expense = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
-                Field("ملاحظة (فيما صُرف)", note, { note = it }, Icons.Rounded.Notes, Modifier.fillMaxWidth(), KeyboardType.Text)
+                Section(Icons.Rounded.Payments, tr("مصروف العامل (دج)", "Worker expense (DA)"), Green)
+                Field(tr("المبلغ", "Amount"), expense, { expense = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Field(tr("ملاحظة (فيما صُرف)", "Note (what it was spent on)"), note, { note = it }, Icons.Rounded.Notes, Modifier.fillMaxWidth(), KeyboardType.Text)
 
                 Button(onClick = {
                     onSave(d.copy(
@@ -1243,7 +1246,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                         expense = expense.toDoubleOrNull() ?: 0.0, expenseNote = note
                     ), meds.toList(), notes.toList())
                 }, Modifier.fillMaxWidth().height(52.dp).padding(top = 4.dp), shape = RoundedCornerShape(16.dp)) {
-                    Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(8.dp)); Text("حفظ", fontSize = 16.sp)
+                    Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(8.dp)); Text(tr("حفظ", "Save"), fontSize = 16.sp)
                 }
             }
             }
@@ -1257,16 +1260,16 @@ private fun BagButtons(u: FeedUnit, value: String, onChange: (String) -> Unit) {
     val bag = FeedUnit.BAG.kg
     fun add(kg: Double) = onChange(fmt(((value.toDoubleOrNull() ?: 0.0) + u.fromKg(kg)).coerceAtLeast(0.0)))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        AssistChip({ add(bag / 2) }, { Text("+ ½ كيس") }, Modifier.weight(1f),
+        AssistChip({ add(bag / 2) }, { Text(tr("+ ½ كيس", "+ ½ bag")) }, Modifier.weight(1f),
             leadingIcon = { Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp)) })
-        AssistChip({ add(bag) }, { Text("+ 1 كيس") }, Modifier.weight(1f),
+        AssistChip({ add(bag) }, { Text(tr("+ 1 كيس", "+ 1 bag")) }, Modifier.weight(1f),
             leadingIcon = { Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp)) })
         AssistChip({ add(-bag / 2) }, { Text("− ½") }, Modifier.weight(0.7f))
-        IconButton({ onChange("0") }) { Icon(Icons.Rounded.Backspace, "مسح", tint = Red) }
+        IconButton({ onChange("0") }) { Icon(Icons.Rounded.Backspace, tr("مسح", "Clear"), tint = Red) }
     }
     value.toDoubleOrNull()?.takeIf { it > 0 }?.let { v ->
         val bags = u.toKg(v) / bag
-        Text("= ${fmt(Math.round(bags * 100) / 100.0)} كيس (${fmt(u.toKg(v))} كغ)", fontSize = 12.sp, color = Color.Gray)
+        Text(tr("= ${fmt(Math.round(bags * 100) / 100.0)} كيس (${fmt(u.toKg(v))} كغ)", "= ${fmt(Math.round(bags * 100) / 100.0)} bags (${fmt(u.toKg(v))} kg)"), fontSize = 12.sp, color = Color.Gray)
     }
 }
 
@@ -1277,16 +1280,16 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Inventory, null, tint = Brown)
-                Text("  مخزون المستودع", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                if (Role.isOwner) TextButton(onPrices) { Icon(Icons.Rounded.Sell, null, modifier = Modifier.size(18.dp)); Text(" الأسعار") }
-                if (Role.isOwner) TextButton(onShortage) { Icon(Icons.Rounded.RemoveCircle, null, tint = Red, modifier = Modifier.size(18.dp)); Text(" ناقص", color = Red) }
-                TextButton(onHistory) { Icon(Icons.Rounded.History, null, modifier = Modifier.size(18.dp)); Text(" السجل") }
+                Text(tr("  مخزون المستودع", "  Warehouse stock"), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                if (Role.isOwner) TextButton(onPrices) { Icon(Icons.Rounded.Sell, null, modifier = Modifier.size(18.dp)); Text(tr(" الأسعار", " Prices")) }
+                if (Role.isOwner) TextButton(onShortage) { Icon(Icons.Rounded.RemoveCircle, null, tint = Red, modifier = Modifier.size(18.dp)); Text(tr(" ناقص", " Shortage"), color = Red) }
+                TextButton(onHistory) { Icon(Icons.Rounded.History, null, modifier = Modifier.size(18.dp)); Text(tr(" السجل", " Log")) }
             }
             val pending = s.deliveries.count { !it.confirmed }
             if (pending > 0 && Role.isOwner) Surface(onClick = onHistory, shape = RoundedCornerShape(12.dp), color = Orange.copy(.12f)) {
                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.PendingActions, null, tint = Orange)
-                    Text("  $pending توصيل سجّله العامل بانتظار تأكيدك", color = Orange, fontWeight = FontWeight.SemiBold,
+                    Text(tr("  $pending توصيل سجّله العامل بانتظار تأكيدك", "  $pending deliveries recorded by the worker awaiting your confirmation"), color = Orange, fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp, modifier = Modifier.weight(1f))
                     Icon(Icons.Rounded.ChevronLeft, null, tint = Orange)
                 }
@@ -1296,26 +1299,26 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Rounded.NotificationsActive, null, tint = Red)
-                Text("  اطلب التوصيل من صاحب المستودع: " + s.lowStock.joinToString("، ") { it.name },
+                Text(tr("  اطلب التوصيل من صاحب المستودع: ", "  Request delivery from the warehouse owner: ") + s.lowStock.joinToString(tr("، ", ", ")) { tv(it.name) },
                     color = Red, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             }
             s.stock.forEach { line ->
                 val icon = line.kind.icon(); val color = line.kind.color()
-                val qty = if (line.kind == StockKind.FEED) "${fmt(u.fromKg(line.stock))} ${u.short}" else "${fmt(line.stock)} ${line.unit}"
+                val qty = if (line.kind == StockKind.FEED) "${fmt(u.fromKg(line.stock))} ${u.short}" else "${fmt(line.stock)} ${tv(line.unit)}"
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(36.dp).background(color.copy(.12f), CircleShape), contentAlignment = Alignment.Center) {
                         Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        Text(line.name, fontWeight = FontWeight.SemiBold)
-                        Text(line.daysLeft?.let { "يكفي حوالي ${fmt(Math.floor(it * 10) / 10)} يوم" }
-                            ?: if (line.received == 0.0) "لم يُسجَّل أي توصيل" else "لا يوجد معدّل استهلاك بعد",
+                        Text(tv(line.name), fontWeight = FontWeight.SemiBold)
+                        Text(line.daysLeft?.let { tr("يكفي حوالي ${fmt(Math.floor(it * 10) / 10)} يوم", "Lasts about ${fmt(Math.floor(it * 10) / 10)} days") }
+                            ?: if (line.received == 0.0) tr("لم يُسجَّل أي توصيل", "No delivery recorded") else tr("لا يوجد معدّل استهلاك بعد", "No consumption rate yet"),
                             fontSize = 12.sp, color = if (line.isLow && line.received > 0) Red else Color.Gray)
                     }
                     Text(qty, fontWeight = FontWeight.Bold, color = if (line.isLow && line.received > 0) Red else MaterialTheme.colorScheme.onSurface)
                 }
             }
-            Text("تسجيل توصيل", fontSize = 13.sp, color = Color.Gray)
+            Text(tr("تسجيل توصيل", "Record delivery"), fontSize = 13.sp, color = Color.Gray)
             StockKind.entries.filter { it != StockKind.GAS || s.warehouse?.cityGas != true }.chunked(3).forEach { rowKinds ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowKinds.forEach { k ->
@@ -1358,16 +1361,16 @@ private fun DeliveryDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(if (shortage) Icons.Rounded.RemoveCircle else Icons.Rounded.LocalShipping, null, tint = if (shortage) Red else Brown) },
-        title = { Text(if (shortage) "تسجيل ناقص" else "توصيل جديد") },
+        title = { Text(if (shortage) tr("تسجيل ناقص", "Record shortage") else tr("توصيل جديد", "New delivery")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (Role.isOwner) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!shortage, { shortage = false }, { Text("توصيل") },
+                    FilterChip(!shortage, { shortage = false }, { Text(tr("توصيل", "Delivery")) },
                         leadingIcon = { Icon(Icons.Rounded.LocalShipping, null, modifier = Modifier.size(18.dp)) })
-                    FilterChip(shortage, { shortage = true }, { Text("ناقص") },
+                    FilterChip(shortage, { shortage = true }, { Text(tr("ناقص", "Shortage")) },
                         leadingIcon = { Icon(Icons.Rounded.RemoveCircle, null, tint = Red, modifier = Modifier.size(18.dp)) })
                 }
-                if (shortage) Text("علف أو دواء أو اسطوانات أو تبن أو نجارة ناقصة عن الحساب. يُخصم من المخزون ويظهر عند المراجعة.",
+                if (shortage) Text(tr("علف أو دواء أو اسطوانات أو تبن أو نجارة ناقصة عن الحساب. يُخصم من المخزون ويظهر عند المراجعة.", "Feed, medicine, cylinders, straw or shavings short of the records. Deducted from stock and shown at review."),
                     fontSize = 12.sp, color = Color.Gray)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StockKind.entries.filter { it != StockKind.GAS || !cityGas }.forEach { k ->
@@ -1377,23 +1380,23 @@ private fun DeliveryDialog(
                 when (kind) {
                     StockKind.FEED -> {
                         UnitSelector(fu) { nu -> qty.toDoubleOrNull()?.let { qty = fmt(nu.fromKg(fu.toKg(it))) }; fu = nu }
-                        Field("الكمية (${fu.label})", qty, { qty = it }, Icons.Rounded.Grass, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                        Field(tr("الكمية (${fu.label})", "Quantity (${fu.label})"), qty, { qty = it }, Icons.Rounded.Grass, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                         BagButtons(fu, qty) { qty = it }
-                        qty.toDoubleOrNull()?.takeIf { fu != FeedUnit.KG }?.let { Text("= ${fmt(fu.toKg(it))} كغ", color = Color.Gray, fontSize = 12.sp) }
+                        qty.toDoubleOrNull()?.takeIf { fu != FeedUnit.KG }?.let { Text(tr("= ${fmt(fu.toKg(it))} كغ", "= ${fmt(fu.toKg(it))} kg"), color = Color.Gray, fontSize = 12.sp) }
                     }
-                    StockKind.GAS -> Field("عدد الاسطوانات الممتلئة", qty, { qty = it }, Icons.Rounded.LocalFireDepartment, Modifier.fillMaxWidth())
-                    StockKind.LITTER -> Field("عدد أكياس النجارة", qty, { qty = it }, Icons.Rounded.Forest, Modifier.fillMaxWidth(), KeyboardType.Decimal)
-                    StockKind.STRAW -> Field("عدد قطع التبن", qty, { qty = it }, Icons.Rounded.Agriculture, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                    StockKind.GAS -> Field(tr("عدد الاسطوانات الممتلئة", "Number of full cylinders"), qty, { qty = it }, Icons.Rounded.LocalFireDepartment, Modifier.fillMaxWidth())
+                    StockKind.LITTER -> Field(tr("عدد أكياس النجارة", "Number of shavings bags"), qty, { qty = it }, Icons.Rounded.Forest, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                    StockKind.STRAW -> Field(tr("عدد قطع التبن", "Number of straw pieces"), qty, { qty = it }, Icons.Rounded.Agriculture, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                     StockKind.MEDICINE -> {
-                        Field("اسم الدواء", medName, { medName = it }, Icons.Rounded.Medication, Modifier.fillMaxWidth(), KeyboardType.Text)
+                        Field(tr("اسم الدواء", "Medicine name"), medName, { medName = it }, Icons.Rounded.Medication, Modifier.fillMaxWidth(), KeyboardType.Text)
                         if (medNames.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             medNames.forEach { n -> SuggestionChip({ medName = n }, { Text(n) }) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Field("الكمية", qty, { qty = it }, Icons.Rounded.Science, Modifier.weight(1f), KeyboardType.Decimal)
-                            listOf("غ", "مل").forEach { un -> FilterChip(medUnit == un, { medUnit = un }, { Text(un) }) }
+                            Field(tr("الكمية", "Quantity"), qty, { qty = it }, Icons.Rounded.Science, Modifier.weight(1f), KeyboardType.Decimal)
+                            listOf("غ", "مل").forEach { un -> FilterChip(medUnit == un, { medUnit = un }, { Text(tv(un)) }) }
                         }
-                        Text("مثال: علبة 500 غ أو قارورة 1000 مل", color = Color.Gray, fontSize = 12.sp)
+                        Text(tr("مثال: علبة 500 غ أو قارورة 1000 مل", "e.g. 500 g box or 1000 ml bottle"), color = Color.Gray, fontSize = 12.sp)
                     }
                 }
                 if (shortage) {
@@ -1401,33 +1404,33 @@ private fun DeliveryDialog(
                     if (line != null) {
                         val sys = if (kind == StockKind.FEED) fu.fromKg(line.stock) else line.stock
                         val un = if (kind == StockKind.FEED) fu.short else line.unit
-                        Text("حسب الحساب: ${fmt(sys)} $un", fontWeight = FontWeight.SemiBold)
-                        Field("أو أدخل الموجود فعلاً (جرد)", actual, { v ->
+                        Text(tr("حسب الحساب: ${fmt(sys)} ${tv(un)}", "Per records: ${fmt(sys)} ${tv(un)}"), fontWeight = FontWeight.SemiBold)
+                        Field(tr("أو أدخل الموجود فعلاً (جرد)", "Or enter what is actually there (inventory)"), actual, { v ->
                             actual = v; v.toDoubleOrNull()?.let { qty = fmt((sys - it).coerceAtLeast(0.0)) }
                         }, Icons.Rounded.Inventory, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                     }
                 } else if (Role.isOwner)
-                Field("الثمن (دج، اختياري)", price, { price = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
-                Field("ملاحظة (اختياري)", note, { note = it }, Icons.Rounded.Notes, Modifier.fillMaxWidth(), KeyboardType.Text)
+                Field(tr("الثمن (دج، اختياري)", "Price (DA, optional)"), price, { price = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Field(tr("ملاحظة (اختياري)", "Note (optional)"), note, { note = it }, Icons.Rounded.Notes, Modifier.fillMaxWidth(), KeyboardType.Text)
             }
         },
         confirmButton = {
             Button({
                 val q0 = qty.toDoubleOrNull() ?: 0.0
                 val q = if (shortage) -q0 else q0
-                if (shortage) { price = ""; if (!note.startsWith("ناقص")) note = ("ناقص " + note).trim() }
+                if (shortage) { price = ""; if (!note.startsWith(tr("ناقص", "Shortage"))) note = (tr("ناقص ", "Shortage ") + note).trim() }
                 if (q0 <= 0 || (kind == StockKind.MEDICINE && medName.isBlank())) return@Button
                 when (kind) {
                     StockKind.FEED -> onSave(kind, "العلف", fu.toKg(q), "كغ", price.toDoubleOrNull() ?: Prices.costOf(kind, "", fu.toKg(q)).takeIf { !shortage } ?: 0.0, note.trim())
                     StockKind.GAS -> onSave(kind, "اسطوانة غاز", q, "اسطوانة", price.toDoubleOrNull() ?: Prices.costOf(kind, "", q).takeIf { !shortage } ?: 0.0, note.trim())
-                    StockKind.LITTER, StockKind.STRAW -> onSave(kind, kind.label, q, kind.unit, price.toDoubleOrNull() ?: Prices.costOf(kind, "", q).takeIf { !shortage } ?: 0.0, note.trim())
+                    StockKind.LITTER, StockKind.STRAW -> onSave(kind, kind.arLabel, q, kind.unit, price.toDoubleOrNull() ?: Prices.costOf(kind, "", q).takeIf { !shortage } ?: 0.0, note.trim())
                     StockKind.MEDICINE -> onSave(kind, medName.trim(), q, medUnit, price.toDoubleOrNull() ?: Prices.costOf(kind, medName, q).takeIf { !shortage } ?: 0.0, note.trim())
                 }
             }, colors = if (shortage) ButtonDefaults.buttonColors(containerColor = Red) else ButtonDefaults.buttonColors()) {
-                Text(if (shortage) "حفظ الناقص" else "حفظ التوصيل")
+                Text(if (shortage) tr("حفظ الناقص", "Save shortage") else tr("حفظ التوصيل", "Save delivery"))
             }
         },
-        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
+        dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } }
     )
 }
 
@@ -1440,31 +1443,31 @@ private fun DeliveriesDialog(list: List<Delivery>, u: FeedUnit, onDismiss: () ->
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.History, null, tint = Brown) },
-        title = { Text("سجل التوصيلات") },
+        title = { Text(tr("سجل التوصيلات", "Deliveries log")) },
         text = {
-            if (list.isEmpty()) Text("لا توجد توصيلات بعد")
+            if (list.isEmpty()) Text(tr("لا توجد توصيلات بعد", "No deliveries yet"))
             else LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(list, key = { it.id }) { dl ->
-                    val qty = (if (dl.quantity < 0) "ناقص " else "") +
-                        (if (dl.kind == StockKind.FEED) "${fmt(u.fromKg(kotlin.math.abs(dl.quantity)))} ${u.short}" else "${fmt(kotlin.math.abs(dl.quantity))} ${dl.unit}")
+                    val qty = (if (dl.quantity < 0) tr("ناقص ", "Shortage ") else "") +
+                        (if (dl.kind == StockKind.FEED) "${fmt(u.fromKg(kotlin.math.abs(dl.quantity)))} ${u.short}" else "${fmt(kotlin.math.abs(dl.quantity))} ${tv(dl.unit)}")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(dl.kind.icon(), null, tint = dl.kind.color())
                         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                            Text("${dl.itemName}: $qty", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(Dates.format(dl.epochDay) + (if (dl.price > 0 && Role.isOwner) " · ${fmt(dl.price)} دج" else "") +
+                            Text("${tv(dl.itemName)}: $qty", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(Dates.format(dl.epochDay) + (if (dl.price > 0 && Role.isOwner) tr(" · ${fmt(dl.price)} دج", " · ${fmt(dl.price)} DA") else "") +
                                 (if (dl.note.isNotBlank()) " · ${dl.note}" else ""), fontSize = 12.sp, color = Color.Gray)
-                            if (!dl.confirmed) Text(if (Role.isOwner) "سجّله العامل · بانتظار تأكيدك" else "بانتظار تأكيد صاحب العمل",
+                            if (!dl.confirmed) Text(if (Role.isOwner) tr("سجّله العامل · بانتظار تأكيدك", "Recorded by worker · awaiting your confirmation") else tr("بانتظار تأكيد صاحب العمل", "Awaiting owner confirmation"),
                                 fontSize = 11.sp, color = Orange, fontWeight = FontWeight.SemiBold)
                         }
-                        if (!dl.confirmed && Role.isOwner) IconButton({ checking = dl }) { Icon(Icons.Rounded.FactCheck, "تأكيد", tint = Orange) }
+                        if (!dl.confirmed && Role.isOwner) IconButton({ checking = dl }) { Icon(Icons.Rounded.FactCheck, tr("تأكيد", "Confirm"), tint = Orange) }
                         if (!Role.isOwner) Unit
-                        else if (confirm == dl) TextButton({ onDelete(dl); confirm = null }) { Text("تأكيد", color = Red) }
+                        else if (confirm == dl) TextButton({ onDelete(dl); confirm = null }) { Text(tr("تأكيد", "Confirm"), color = Red) }
                         else IconButton({ confirm = dl }) { Icon(Icons.Rounded.Delete, null, tint = Red) }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("إغلاق") } }
+        confirmButton = { TextButton(onDismiss) { Text(tr("إغلاق", "Close")) } }
     )
     checking?.let { dl -> ConfirmDeliveryDialog(dl, u, onDismiss = { checking = null }) { q -> onConfirm(dl, q); checking = null } }
 }
@@ -1479,20 +1482,20 @@ private fun ConfirmDeliveryDialog(dl: Delivery, u: FeedUnit, onDismiss: () -> Un
     val realStored = (real.toDoubleOrNull() ?: shown).let { if (isFeed) u.toKg(it) else it }
     AlertDialog(onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.FactCheck, null, tint = Orange) },
-        title = { Text("تأكيد التوصيل") },
+        title = { Text(tr("تأكيد التوصيل", "Confirm delivery")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("${dl.itemName} · ${Dates.format(dl.epochDay)}", fontWeight = FontWeight.Bold)
-                Text("سجّل العامل: ${fmt(shown)} $unitTxt")
-                Field("الكمية التي أرسلتها فعلاً ($unitTxt)", real, { real = it }, dl.kind.icon(), Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Text("${tv(dl.itemName)} · ${Dates.format(dl.epochDay)}", fontWeight = FontWeight.Bold)
+                Text(tr("سجّل العامل: ${fmt(shown)} ${tv(unitTxt)}", "Worker recorded: ${fmt(shown)} ${tv(unitTxt)}"))
+                Field(tr("الكمية التي أرسلتها فعلاً (${tv(unitTxt)})", "Quantity you actually sent (${tv(unitTxt)})"), real, { real = it }, dl.kind.icon(), Modifier.fillMaxWidth(), KeyboardType.Decimal)
                 val diff = realStored - dl.quantity
                 if (kotlin.math.abs(diff) > 1e-6) IconLine(Icons.Rounded.Warning,
-                    if (diff > 0) "سجّل العامل أقل بـ ${fmt(if (isFeed) u.fromKg(diff) else diff)} $unitTxt — سيظهر كنقص في الجرد"
-                    else "سجّل العامل أكثر بـ ${fmt(if (isFeed) u.fromKg(-diff) else -diff)} $unitTxt", Red)
+                    if (diff > 0) tr("سجّل العامل أقل بـ ${fmt(if (isFeed) u.fromKg(diff) else diff)} ${tv(unitTxt)} — سيظهر كنقص في الجرد", "Worker recorded ${fmt(if (isFeed) u.fromKg(diff) else diff)} ${tv(unitTxt)} less — will show as an inventory shortage")
+                    else tr("سجّل العامل أكثر بـ ${fmt(if (isFeed) u.fromKg(-diff) else -diff)} ${tv(unitTxt)}", "Worker recorded ${fmt(if (isFeed) u.fromKg(-diff) else -diff)} ${tv(unitTxt)} more"), Red)
             }
         },
-        confirmButton = { Button({ onOk(realStored) }) { Text("تأكيد") } },
-        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
+        confirmButton = { Button({ onOk(realStored) }) { Text(tr("تأكيد", "Confirm")) } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } })
 }
 
 @Composable
@@ -1502,21 +1505,21 @@ private fun SellDialog(c: Cycle, remaining: Int, onDismiss: () -> Unit, onSell: 
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Sell, null, tint = Green) },
-        title = { Text("بيع الدجاج") },
+        title = { Text(tr("بيع الدجاج", "Sell chickens")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("ستنتهي الدورة عند اليوم ${c.age} وتتوقف الأيام عن التحرك.")
-                Text("المتبقي حسب السجل: $remaining", fontWeight = FontWeight.SemiBold)
-                Text("اكتب العدد المُباع فعلاً، والفرق يُحسب كمفقود (اختفى أو أكلته حيوانات)", fontSize = 12.sp, color = Color.Gray)
+                Text(tr("ستنتهي الدورة عند اليوم ${c.age} وتتوقف الأيام عن التحرك.", "The cycle will end at day ${c.age} and days will stop advancing."))
+                Text(tr("المتبقي حسب السجل: $remaining", "Remaining per records: $remaining"), fontWeight = FontWeight.SemiBold)
+                Text(tr("اكتب العدد المُباع فعلاً، والفرق يُحسب كمفقود (اختفى أو أكلته حيوانات)", "Enter the number actually sold; the difference is counted as missing (disappeared or eaten by animals)"), fontSize = 12.sp, color = Color.Gray)
                 val gap = remaining - (count.toIntOrNull() ?: remaining)
                 if (gap != 0) IconLine(Icons.Rounded.SearchOff,
-                    if (gap > 0) "مفقود عند البيع: $gap طائر" else "زيادة عند البيع: ${-gap} طائر", if (gap > 0) Red else Blue)
-                Field("عدد المُباع", count, { count = it }, Icons.Rounded.Pets, Modifier.fillMaxWidth())
-                Field("المبلغ الإجمالي (دج)", amount, { amount = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                    if (gap > 0) tr("مفقود عند البيع: $gap طائر", "Missing at sale: $gap birds") else tr("زيادة عند البيع: ${-gap} طائر", "Surplus at sale: ${-gap} birds"), if (gap > 0) Red else Blue)
+                Field(tr("عدد المُباع", "Number sold"), count, { count = it }, Icons.Rounded.Pets, Modifier.fillMaxWidth())
+                Field(tr("المبلغ الإجمالي (دج)", "Total amount (DA)"), amount, { amount = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
             }
         },
-        confirmButton = { Button({ onSell(count.toIntOrNull() ?: 0, amount.toDoubleOrNull() ?: 0.0) }) { Text("تأكيد البيع") } },
-        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
+        confirmButton = { Button({ onSell(count.toIntOrNull() ?: 0, amount.toDoubleOrNull() ?: 0.0) }) { Text(tr("تأكيد البيع", "Confirm sale")) } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } }
     )
 }
 
@@ -1555,13 +1558,13 @@ private fun PhotoThumb(path: String, size: androidx.compose.ui.unit.Dp) {
     val bmp = rememberBitmap(path, 256)
     Box(Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(Color(0xFFEDE9FE)).clickable { open = true },
         contentAlignment = Alignment.Center) {
-        if (bmp != null) Image(bmp, "صورة الدواء", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (bmp != null) Image(bmp, tr("صورة الدواء", "Medicine photo"), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(Icons.Rounded.BrokenImage, null, tint = Purple)
     }
     if (open) Dialog(onDismissRequest = { open = false }) {
         val big = rememberBitmap(path, 1600)
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.Black)) {
-            big?.let { Image(it, "صورة الدواء", Modifier.fillMaxWidth(), contentScale = ContentScale.Fit) }
+            big?.let { Image(it, tr("صورة الدواء", "Medicine photo"), Modifier.fillMaxWidth(), contentScale = ContentScale.Fit) }
             IconButton({ open = false }, Modifier.align(Alignment.TopEnd)) { Icon(Icons.Rounded.Close, null, tint = Color.White) }
         }
     }
@@ -1615,29 +1618,31 @@ private fun NoteKind.color(): Color = when (this) {
 
 fun noteText(n: DayNote): String = buildString {
     when (n.kind) {
-        NoteKind.DISEASE -> { append("مرض: ${n.title}"); if (n.count > 0) append(" — ${n.count} مصابة") }
-        NoteKind.CLEANING -> append("تنظيف: ${n.title}")
-        NoteKind.LITTER -> { append("نجارة: ${n.count} كيس"); if (n.amount > 0) append(" — ${fmt(n.amount)} دج") }
-        NoteKind.STRAW -> append("تبن: ${n.count} قطعة")
-        NoteKind.OBSERVATION -> append("ملاحظة")
+        NoteKind.DISEASE -> { append(tr("مرض: ${n.title}", "Disease: ${n.title}")); if (n.count > 0) append(tr(" — ${n.count} مصابة", " — ${n.count} affected")) }
+        NoteKind.CLEANING -> append(tr("تنظيف: ${n.title}", "Cleaning: ${n.title}"))
+        NoteKind.LITTER -> { append(tr("نجارة: ${n.count} كيس", "Shavings: ${n.count} bags")); if (n.amount > 0) append(tr(" — ${fmt(n.amount)} دج", " — ${fmt(n.amount)} DA")) }
+        NoteKind.STRAW -> append(tr("تبن: ${n.count} قطعة", "Straw: ${n.count} pieces"))
+        NoteKind.OBSERVATION -> append(tr("ملاحظة", "Note"))
     }
     if (n.note.isNotBlank()) append(if (n.kind == NoteKind.OBSERVATION) ": ${n.note}" else " · ${n.note}")
 }
 
 private fun medText(m: Medicine): String {
-    val base = if (m.amount > 0) "${m.name}: ${fmt(m.amount)} ${m.unit} لكل ${fmt(m.perLiters)} لتر" else m.name
-    val req = if (m.amount > 0 && m.waterLiters > 0) " — ماء ${fmt(m.waterLiters)} ل ← ${fmt(m.required)} ${m.unit}" else ""
+    val base = if (m.amount > 0) tr("${m.name}: ${fmt(m.amount)} ${tv(m.unit)} لكل ${fmt(m.perLiters)} لتر", "${m.name}: ${fmt(m.amount)} ${tv(m.unit)} per ${fmt(m.perLiters)} L") else m.name
+    val req = if (m.amount > 0 && m.waterLiters > 0) tr(" — ماء ${fmt(m.waterLiters)} ل ← ${fmt(m.required)} ${tv(m.unit)}", " — water ${fmt(m.waterLiters)} L → ${fmt(m.required)} ${tv(m.unit)}") else ""
     val note = if (m.dose.isNotBlank()) " · ${m.dose}" else ""
     return base + req + note
 }
 
 /** وحدات قياس الأكل — التخزين دائماً بالكيلوغرام */
-enum class FeedUnit(val label: String, val short: String, val kg: Double) {
-    GRAM("غرام", "غ", 0.001),
-    KG("كيلوغرام", "كغ", 1.0),
-    BAG("كيس 50 كغ", "كيس", 50.0),
-    QUINTAL("قنطار", "ق", 100.0),
-    TON("طن", "طن", 1000.0);
+enum class FeedUnit(private val ar: String, private val en: String, private val arShort: String, private val enShort: String, val kg: Double) {
+    GRAM("غرام", "Gram", "غ", "g", 0.001),
+    KG("كيلوغرام", "Kilogram", "كغ", "kg", 1.0),
+    BAG("كيس 50 كغ", "50 kg bag", "كيس", "bag", 50.0),
+    QUINTAL("قنطار", "Quintal", "ق", "q", 100.0),
+    TON("طن", "Ton", "طن", "t", 1000.0);
+    val label get() = tr(ar, en)
+    val short get() = tr(arShort, enShort)
     fun toKg(v: Double) = v * kg
     fun fromKg(v: Double) = v / kg
     companion object { fun from(n: String?) = entries.firstOrNull { it.name == n } ?: KG }
