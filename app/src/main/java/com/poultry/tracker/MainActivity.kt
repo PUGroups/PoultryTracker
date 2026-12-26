@@ -1375,6 +1375,9 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
     }
 }
 
+/** سطر دواء في توصيل متعدد */
+data class MedLine(val name: String, val qty: Double, val unit: String, val price: Double)
+
 /** تسجيل دفعة جديدة جلبها صاحب المستودع */
 @Composable
 private fun DeliveryDialog(
@@ -1384,6 +1387,8 @@ private fun DeliveryDialog(
 ) {
     var kind by remember { mutableStateOf(startKind) }
     var shortage by remember { mutableStateOf(startShortage) }
+    // توصيل عدة أدوية أو لقاحات دفعة واحدة: (الاسم، الكمية، الوحدة، الثمن)
+    val medItems = remember { mutableStateListOf<MedLine>() }
     var actual by remember { mutableStateOf("") }
     var qty by remember { mutableStateOf("") }
     var fu by remember { mutableStateOf(startUnit) }
@@ -1421,6 +1426,14 @@ private fun DeliveryDialog(
                     StockKind.LITTER -> Field(tr("عدد أكياس النجارة", "Number of shavings bags"), qty, { qty = it }, Icons.Rounded.Forest, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                     StockKind.STRAW -> Field(tr("عدد قطع التبن", "Number of straw pieces"), qty, { qty = it }, Icons.Rounded.Agriculture, Modifier.fillMaxWidth(), KeyboardType.Decimal)
                     StockKind.MEDICINE -> {
+                        medItems.forEach { it2 ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Medication, null, tint = Purple, modifier = Modifier.size(18.dp))
+                                Text("  ${it2.name}: ${fmt(it2.qty)} ${tv(it2.unit)}" + (if (it2.price > 0 && Role.isOwner) " · ${fmt(it2.price)} " + tr("دج", "DA") else ""),
+                                    Modifier.weight(1f), fontSize = 14.sp)
+                                IconButton({ medItems.remove(it2) }, Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, null, tint = Red, modifier = Modifier.size(16.dp)) }
+                            }
+                        }
                         Field(tr("اسم الدواء", "Medicine name"), medName, { medName = it }, Icons.Rounded.Medication, Modifier.fillMaxWidth(), KeyboardType.Text)
                         if (medNames.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             medNames.forEach { n -> SuggestionChip({ medName = n }, { Text(n) }) }
@@ -1430,6 +1443,16 @@ private fun DeliveryDialog(
                             listOf("غ", "مل").forEach { un -> FilterChip(medUnit == un, { medUnit = un }, { Text(tv(un)) }) }
                         }
                         Text(tr("مثال: علبة 500 غ أو قارورة 1000 مل", "e.g. 500 g box or 1000 ml bottle"), color = Color.Gray, fontSize = 12.sp)
+                        if (!shortage) OutlinedButton({
+                            val q = qty.toDoubleOrNull() ?: 0.0
+                            if (medName.isNotBlank() && q > 0) {
+                                medItems.add(MedLine(medName.trim(), q, medUnit, price.toDoubleOrNull() ?: 0.0))
+                                medName = ""; qty = ""; price = ""
+                            }
+                        }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp))
+                            Text(tr("إضافة دواء آخر لنفس التوصيل", "Add another medicine to this delivery"))
+                        }
                     }
                 }
                 if (shortage) {
@@ -1452,6 +1475,14 @@ private fun DeliveryDialog(
                 val q0 = qty.toDoubleOrNull() ?: 0.0
                 val q = if (shortage) -q0 else q0
                 if (shortage) { price = ""; if (!note.startsWith(tr("ناقص", "Shortage"))) note = (tr("ناقص ", "Shortage ") + note).trim() }
+                if (kind == StockKind.MEDICINE && !shortage && medItems.isNotEmpty()) {
+                    // حفظ القائمة + الدواء المكتوب حالياً إن وُجد
+                    if (medName.isNotBlank() && q0 > 0) medItems.add(MedLine(medName.trim(), q0, medUnit, price.toDoubleOrNull() ?: 0.0))
+                    medItems.forEach { m ->
+                        onSave(kind, m.name, m.qty, m.unit, m.price.takeIf { it > 0 } ?: Prices.costOf(kind, m.name, m.qty), note.trim())
+                    }
+                    return@Button
+                }
                 if (q0 <= 0 || (kind == StockKind.MEDICINE && medName.isBlank())) return@Button
                 when (kind) {
                     StockKind.FEED -> onSave(kind, "العلف", fu.toKg(q), "كغ", price.toDoubleOrNull() ?: Prices.costOf(kind, "", fu.toKg(q)).takeIf { !shortage } ?: 0.0, note.trim())
