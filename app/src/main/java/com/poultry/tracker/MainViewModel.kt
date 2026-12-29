@@ -300,8 +300,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveDay(day: DayRecord, meds: List<Medicine>, notes: List<DayNote>) = viewModelScope.launch {
         val id = if (day.id == 0L) dao.insertDay(day) else { dao.updateDay(day); day.id }
         // حذف ملفات الصور التي لم تعد مستعملة
-        val keep = (meds.mapNotNull { it.photoPath } + notes.mapNotNull { it.photoPath }).toSet()
-        (dao.medPhotos(id) + dao.notePhotos(id)).filter { it !in keep }.forEach { java.io.File(it).delete() }
+        val keep = (meds.flatMap { it.photos } + notes.flatMap { it.photos }).toSet()
+        (dao.medPhotos(id) + dao.notePhotos(id)).flatMap { it.photoList() }.filter { it !in keep }.forEach { java.io.File(it).delete() }
         dao.clearMeds(id)
         dao.clearNotes(id)
         notes.forEach { dao.insertNote(it.copy(id = 0, dayId = id)) }

@@ -271,12 +271,13 @@ data class Medicine(
     val unit: String = "غ",        // غ أو مل
     val perLiters: Double = 100.0, // لكل كم لتر ماء (افتراضياً 100)
     val waterLiters: Double = 0.0, // كمية الماء المستعملة اليوم
-    val photoPath: String? = null  // صورة علبة الدواء (ملف داخل التطبيق)
+    val photoPath: String? = null  // صور الدواء (مسارات ملفات داخل التطبيق، مفصولة بسطر جديد)
 ) {
     /** الكمية الفعلية التي يجب وضعها حسب الماء المستعمل */
     val required get() = if (perLiters > 0) amount * waterLiters / perLiters else 0.0
     /** ما يُخصم من المخزون: حسب الماء إن وُجد، وإلا المقدار نفسه */
     val consumed get() = if (waterLiters > 0) required else amount
+    val photos get() = photoPath.photoList()
 }
 
 /** أنواع ملاحظات اليوم */
@@ -305,7 +306,13 @@ data class DayNote(
     val amount: Double = 0.0,     // ثمن النجارة (دج)
     val note: String = "",
     val photoPath: String? = null
-)
+) {
+    val photos get() = photoPath.photoList()
+}
+
+/** عدة صور في خانة واحدة: المسارات مفصولة بسطر جديد (متوافق مع الصورة الواحدة القديمة) */
+fun String?.photoList(): List<String> = this?.split('\n')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+fun List<String>.joinPhotos(): String? = if (isEmpty()) null else joinToString("\n")
 
 data class DayWithMeds(
     @Embedded val day: DayRecord,

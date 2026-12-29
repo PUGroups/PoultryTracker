@@ -1029,14 +1029,14 @@ private fun DayCard(d: DayItem, u: FeedUnit, cityGas: Boolean, isToday: Boolean,
                     Icon(if (m.type == MedType.VACCINE) Icons.Rounded.Vaccines else Icons.Rounded.Medication,
                         null, tint = Purple, modifier = Modifier.size(18.dp))
                     Text("  " + medText(m), fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    m.photoPath?.let { PhotoThumb(it, 40.dp) }
+                    PhotoStrip(m.photos, 40.dp)
                 }
             }
             d.record.notes.forEach { n ->
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(n.kind.icon(), null, tint = n.kind.color(), modifier = Modifier.size(18.dp))
                     Text("  " + noteText(n), fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    n.photoPath?.let { PhotoThumb(it, 40.dp) }
+                    PhotoStrip(n.photos, 40.dp)
                 }
             }
             if (r.expense > 0) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1083,7 +1083,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
     val meds = remember { mutableStateListOf<Medicine>().apply { item.record?.meds?.let { addAll(it) } } }
     var medName by remember { mutableStateOf("") }
     var medDose by remember { mutableStateOf("") }
-    var medPhoto by remember { mutableStateOf<String?>(null) }
+    val medPhotos = remember { mutableStateListOf<String>() }
     val ctx = LocalContext.current
     var pendingFile by remember { mutableStateOf<File?>(null) }
     var photoForNote by remember { mutableStateOf(false) }
@@ -1093,12 +1093,11 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
     var noteCount by remember { mutableStateOf("") }
     var noteAmount by remember { mutableStateOf("") }
     var noteText by remember { mutableStateOf("") }
-    var notePhoto by remember { mutableStateOf<String?>(null) }
+    val notePhotos = remember { mutableStateListOf<String>() }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = pendingFile
         if (ok && f != null && f.length() > 0) {
-            if (photoForNote) { notePhoto?.let { File(it).delete() }; notePhoto = f.absolutePath }
-            else { medPhoto?.let { File(it).delete() }; medPhoto = f.absolutePath }
+            if (photoForNote) notePhotos.add(f.absolutePath) else medPhotos.add(f.absolutePath)
         } else f?.delete()
         pendingFile = null
     }
@@ -1173,7 +1172,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (m.type == MedType.VACCINE) Icons.Rounded.Vaccines else Icons.Rounded.Medication, null, tint = Purple)
                         Text(" " + medText(m) + " (${m.type.label})", Modifier.weight(1f), fontSize = 13.sp)
-                        m.photoPath?.let { PhotoThumb(it, 44.dp) }
+                        PhotoStrip(m.photos, 44.dp)
                         IconButton({ meds.remove(m) }) { Icon(Icons.Rounded.Close, null, tint = Red) }
                     }
                 }
@@ -1215,20 +1214,11 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 OutlinedTextField(medDose, { medDose = it }, Modifier.fillMaxWidth(), label = { Text(tr("ملاحظة على الدواء", "Note about the medicine")) },
                     leadingIcon = { Icon(Icons.Rounded.Notes, null) }, minLines = 2, maxLines = 5,
                     shape = RoundedCornerShape(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledTonalButton(onClick = { takePhoto() }, shape = RoundedCornerShape(14.dp)) {
-                        Icon(Icons.Rounded.PhotoCamera, null); Spacer(Modifier.width(6.dp))
-                        Text(if (medPhoto == null) tr("التقاط صورة للدواء", "Take a photo of the medicine") else tr("إعادة التقاط", "Retake"))
-                    }
-                    medPhoto?.let { p ->
-                        PhotoThumb(p, 56.dp)
-                        IconButton({ File(p).delete(); medPhoto = null }) { Icon(Icons.Rounded.Delete, null, tint = Red) }
-                    }
-                }
+                PhotoPicker(medPhotos, if (medPhotos.isEmpty()) tr("التقاط صورة للدواء", "Take a photo of the medicine") else tr("صورة أخرى", "Another photo")) { takePhoto() }
                 OutlinedButton(onClick = {
                     if (medName.isNotBlank()) {
-                        meds.add(preview.copy(dayId = d.id, name = medName.trim(), dose = medDose.trim(), unit = medUnit, photoPath = medPhoto))
-                        medName = ""; medDose = ""; medAmount = ""; medWater = ""; medPhoto = null
+                        meds.add(preview.copy(dayId = d.id, name = medName.trim(), dose = medDose.trim(), unit = medUnit, photoPath = medPhotos.toList().joinPhotos()))
+                        medName = ""; medDose = ""; medAmount = ""; medWater = ""; medPhotos.clear()
                     }
                 }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                     Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("إضافة الدواء", "Add medicine"))
@@ -1239,7 +1229,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(n.kind.icon(), null, tint = n.kind.color())
                         Text(" " + noteText(n), Modifier.weight(1f), fontSize = 13.sp)
-                        n.photoPath?.let { PhotoThumb(it, 44.dp) }
+                        PhotoStrip(n.photos, 44.dp)
                         IconButton({ notes.remove(n) }) { Icon(Icons.Rounded.Close, null, tint = Red) }
                     }
                 }
@@ -1275,27 +1265,18 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 }
                 OutlinedTextField(noteText, { noteText = it }, Modifier.fillMaxWidth(), label = { Text(tr("الملاحظة", "Note")) },
                     leadingIcon = { Icon(Icons.Rounded.Notes, null) }, minLines = 2, maxLines = 5, shape = RoundedCornerShape(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledTonalButton(onClick = { takePhotoFor(true) }, shape = RoundedCornerShape(14.dp)) {
-                        Icon(Icons.Rounded.PhotoCamera, null); Spacer(Modifier.width(6.dp))
-                        Text(if (notePhoto == null) tr("صورة", "Photo") else tr("إعادة التقاط", "Retake"))
-                    }
-                    notePhoto?.let { p ->
-                        PhotoThumb(p, 56.dp)
-                        IconButton({ File(p).delete(); notePhoto = null }) { Icon(Icons.Rounded.Delete, null, tint = Red) }
-                    }
-                }
+                PhotoPicker(notePhotos, if (notePhotos.isEmpty()) tr("صورة", "Photo") else tr("صورة أخرى", "Another photo")) { takePhotoFor(true) }
                 OutlinedButton(onClick = {
                     val valid = when (noteKind) {
                         NoteKind.DISEASE, NoteKind.CLEANING -> noteTitle.isNotBlank()
                         NoteKind.LITTER, NoteKind.STRAW -> (noteCount.toIntOrNull() ?: 0) > 0
-                        NoteKind.OBSERVATION -> noteText.isNotBlank() || notePhoto != null
+                        NoteKind.OBSERVATION -> noteText.isNotBlank() || notePhotos.isNotEmpty()
                     }
                     if (valid) {
                         notes.add(DayNote(dayId = d.id, kind = noteKind, title = noteTitle.trim(),
                             count = noteCount.toIntOrNull() ?: 0, amount = noteAmount.toDoubleOrNull() ?: 0.0,
-                            note = noteText.trim(), photoPath = notePhoto))
-                        noteTitle = ""; noteCount = ""; noteAmount = ""; noteText = ""; notePhoto = null
+                            note = noteText.trim(), photoPath = notePhotos.toList().joinPhotos()))
+                        noteTitle = ""; noteCount = ""; noteAmount = ""; noteText = ""; notePhotos.clear()
                     }
                 }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                     Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("إضافة ${noteKind.label}", "Add ${noteKind.label}"))
@@ -1659,6 +1640,39 @@ private fun Field(
     leadingIcon = { Icon(icon, null) }, shape = RoundedCornerShape(14.dp),
     keyboardOptions = KeyboardOptions(keyboardType = kb)
 )
+
+/** عدة صور مصغّرة: أول صورتين ثم «+N» */
+@Composable
+private fun PhotoStrip(photos: List<String>, size: androidx.compose.ui.unit.Dp) {
+    if (photos.isEmpty()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        photos.take(2).forEach { PhotoThumb(it, size) }
+        if (photos.size > 2) Box(Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(Purple.copy(.15f)),
+            contentAlignment = Alignment.Center) { Text("+${photos.size - 2}", fontWeight = FontWeight.Bold, color = Purple) }
+    }
+}
+
+/** التقاط عدة صور مع إمكانية حذف كل صورة */
+@Composable
+private fun PhotoPicker(photos: androidx.compose.runtime.snapshots.SnapshotStateList<String>, label: String, onTake: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilledTonalButton(onClick = onTake, shape = RoundedCornerShape(14.dp)) {
+            Icon(Icons.Rounded.AddAPhoto, null); Spacer(Modifier.width(6.dp)); Text(label)
+            if (photos.isNotEmpty()) Text("  (${photos.size})", fontWeight = FontWeight.Bold)
+        }
+        if (photos.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            photos.toList().forEach { p ->
+                Box {
+                    PhotoThumb(p, 64.dp)
+                    Box(Modifier.align(Alignment.TopEnd).padding(2.dp).size(22.dp).background(Red, CircleShape)
+                        .clickable { File(p).delete(); photos.remove(p) }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Close, tr("حذف", "Delete"), tint = Color.White, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** صورة مصغّرة، الضغط عليها يفتحها بالحجم الكامل */
 @Composable

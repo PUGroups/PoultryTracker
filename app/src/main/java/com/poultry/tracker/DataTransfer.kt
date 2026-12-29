@@ -51,7 +51,9 @@ object DataTransfer {
 
     // ---------------- بناء البيانات ----------------
     private suspend fun warehouseJson(dao: PoultryDao, w: Warehouse, full: Boolean, photos: MutableSet<String>): JSONObject {
-        fun photo(p: String?): String? = p?.let { File(it) }?.takeIf { it.exists() }?.let { photos += it.absolutePath; it.name }
+        fun photo(p: String?): JSONArray = JSONArray().apply {
+            p.photoList().map { File(it) }.filter { it.exists() }.forEach { photos += it.absolutePath; put(it.name) }
+        }
 
         val cycles = JSONArray()
         for (c in dao.cyclesOf(w.id)) {
@@ -67,14 +69,14 @@ object DataTransfer {
                         d.meds.forEach { m ->
                             put(JSONObject().put("name", m.name).put("dose", m.dose).put("type", m.type.name)
                                 .put("amount", m.amount).put("unit", m.unit).put("perLiters", m.perLiters)
-                                .put("waterLiters", m.waterLiters).put("photo", photo(m.photoPath)))
+                                .put("waterLiters", m.waterLiters).put("photos", photo(m.photoPath)))
                         }
                     })
                     .put("notes", JSONArray().apply {
                         d.notes.forEach { n ->
                             put(JSONObject().put("kind", n.kind.name).put("title", n.title).put("count", n.count)
                                 .put("amount", if (full) n.amount else 0.0).put("note", n.note)
-                                .put("photo", photo(n.photoPath)))
+                                .put("photos", photo(n.photoPath)))
                         }
                     }))
             }
@@ -219,6 +221,13 @@ object DataTransfer {
         fans = j.optInt("fans"), fanWatts = j.optDouble("fanWatts", 0.0), leds = j.optInt("leds"), ledWatts = j.optDouble("ledWatts", 0.0),
         expansionStages = j.optInt("expansionStages", 4), curtainGap = j.optDouble("curtainGap", 2.0))
 
+    /** صور سطر (قائمة "photos" الجديدة أو "photo" القديمة) */
+    private fun savePhotos(ctx: Context, pkg: Package, j: JSONObject): String? {
+        val names = j.optJSONArray("photos")?.let { a -> (0 until a.length()).map { a.getString(it) } }
+            ?: listOfNotNull(j.str("photo"))
+        return names.mapNotNull { savePhoto(ctx, pkg, it) }.joinPhotos()
+    }
+
     private fun JSONObject.str(k: String) = optString(k).takeIf { it.isNotEmpty() && it != "null" }
 
     /** إدخال أيام دورة (الأيام الموجودة تُستبدل) */
@@ -242,7 +251,7 @@ object DataTransfer {
                         type = runCatching { MedType.valueOf(m.getString("type")) }.getOrDefault(MedType.TREATMENT),
                         amount = m.optDouble("amount", 0.0), unit = m.optString("unit", "غ"),
                         perLiters = m.optDouble("perLiters", 100.0), waterLiters = m.optDouble("waterLiters", 0.0),
-                        photoPath = savePhoto(ctx, pkg, m.str("photo"))))
+                        photoPath = savePhotos(ctx, pkg, m)))
                 }
             }
             dj.optJSONArray("notes")?.let { a ->
@@ -251,7 +260,7 @@ object DataTransfer {
                     val kind = runCatching { NoteKind.valueOf(n.getString("kind")) }.getOrNull() ?: continue
                     dao.insertNote(DayNote(dayId = dayId, kind = kind, title = n.optString("title"),
                         count = n.optInt("count"), amount = n.optDouble("amount", 0.0), note = n.optString("note"),
-                        photoPath = savePhoto(ctx, pkg, n.str("photo"))))
+                        photoPath = savePhotos(ctx, pkg, n)))
                 }
             }
         }
