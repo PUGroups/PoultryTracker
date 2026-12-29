@@ -1084,6 +1084,8 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
     var medName by remember { mutableStateOf("") }
     var medDose by remember { mutableStateOf("") }
     val medPhotos = remember { mutableStateListOf<String>() }
+    var editingMed by remember { mutableStateOf(false) }
+    var editingNote by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     var pendingFile by remember { mutableStateOf<File?>(null) }
     var photoForNote by remember { mutableStateOf(false) }
@@ -1168,11 +1170,19 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 }
 
                 Section(Icons.Rounded.Medication, tr("الأدوية", "Medicines"), Purple)
-                meds.forEach { m ->
+                meds.toList().forEach { m ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (m.type == MedType.VACCINE) Icons.Rounded.Vaccines else Icons.Rounded.Medication, null, tint = Purple)
                         Text(" " + medText(m) + " (${m.type.label})", Modifier.weight(1f), fontSize = 13.sp)
                         PhotoStrip(m.photos, 44.dp)
+                        // تعديل: يُنقل الدواء إلى الخانات، ثم «حفظ التعديل»
+                        IconButton({
+                            meds.remove(m); editingMed = true
+                            medName = m.name; medDose = m.dose; medType = m.type; medUnit = m.unit
+                            medAmount = if (m.amount > 0) fmt(m.amount) else ""; medPer = fmt(m.perLiters)
+                            medWater = if (m.waterLiters > 0) fmt(m.waterLiters) else ""
+                            medPhotos.clear(); medPhotos.addAll(m.photos)
+                        }) { Icon(Icons.Rounded.Edit, tr("تعديل", "Edit"), tint = Blue) }
                         IconButton({ meds.remove(m) }) { Icon(Icons.Rounded.Close, null, tint = Red) }
                     }
                 }
@@ -1218,18 +1228,24 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 OutlinedButton(onClick = {
                     if (medName.isNotBlank()) {
                         meds.add(preview.copy(dayId = d.id, name = medName.trim(), dose = medDose.trim(), unit = medUnit, photoPath = medPhotos.toList().joinPhotos()))
-                        medName = ""; medDose = ""; medAmount = ""; medWater = ""; medPhotos.clear()
+                        medName = ""; medDose = ""; medAmount = ""; medWater = ""; medPhotos.clear(); editingMed = false
                     }
                 }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("إضافة الدواء", "Add medicine"))
+                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(if (editingMed) tr("حفظ تعديل الدواء", "Save medicine changes") else tr("إضافة الدواء", "Add medicine"))
                 }
 
                 Section(Icons.Rounded.EditNote, tr("ملاحظات اليوم", "Day notes"), Blue)
-                notes.forEach { n ->
+                notes.toList().forEach { n ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(n.kind.icon(), null, tint = n.kind.color())
                         Text(" " + noteText(n), Modifier.weight(1f), fontSize = 13.sp)
                         PhotoStrip(n.photos, 44.dp)
+                        IconButton({
+                            notes.remove(n); editingNote = true
+                            noteKind = n.kind; noteTitle = n.title; noteText = n.note
+                            noteCount = if (n.count > 0) "${n.count}" else ""; noteAmount = if (n.amount > 0) fmt(n.amount) else ""
+                            notePhotos.clear(); notePhotos.addAll(n.photos)
+                        }) { Icon(Icons.Rounded.Edit, tr("تعديل", "Edit"), tint = Blue) }
                         IconButton({ notes.remove(n) }) { Icon(Icons.Rounded.Close, null, tint = Red) }
                     }
                 }
@@ -1276,10 +1292,10 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                         notes.add(DayNote(dayId = d.id, kind = noteKind, title = noteTitle.trim(),
                             count = noteCount.toIntOrNull() ?: 0, amount = noteAmount.toDoubleOrNull() ?: 0.0,
                             note = noteText.trim(), photoPath = notePhotos.toList().joinPhotos()))
-                        noteTitle = ""; noteCount = ""; noteAmount = ""; noteText = ""; notePhotos.clear()
+                        noteTitle = ""; noteCount = ""; noteAmount = ""; noteText = ""; notePhotos.clear(); editingNote = false
                     }
                 }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("إضافة ${noteKind.label}", "Add ${noteKind.label}"))
+                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(if (editingNote) tr("حفظ تعديل الملاحظة", "Save note changes") else tr("إضافة ${noteKind.label}", "Add ${noteKind.label}"))
                 }
 
                 s.warehouse?.takeIf { it.hasElectric }?.let { w ->
