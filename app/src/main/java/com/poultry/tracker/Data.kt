@@ -184,8 +184,11 @@ data class Delivery(
     val price: Double = 0.0,
     val note: String = "",
     @ColumnInfo(defaultValue = "1") val confirmed: Boolean = true,  // توصيل العامل بانتظار تأكيد صاحب العمل
-    val uid: String? = java.util.UUID.randomUUID().toString()
-)
+    val uid: String? = java.util.UUID.randomUUID().toString(),
+    val photoPath: String? = null                                   // صور الصنف (الدواء) مفصولة بسطر جديد
+) {
+    val photos get() = photoPath.photoList()
+}
 
 /** دورة تربية: تبدأ بتسجيل واحد وتنتهي عند البيع */
 @Entity(
@@ -530,6 +533,13 @@ val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
     }
 }
 
+/** صور التوصيلات (صور الأدوية في المخزون) */
+val MIGRATION_15_16 = object : androidx.room.migration.Migration(15, 16) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE deliveries ADD COLUMN photoPath TEXT")
+    }
+}
+
 /** السلالة */
 val MIGRATION_14_15 = object : androidx.room.migration.Migration(14, 15) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -604,7 +614,7 @@ val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
     }
 }
 
-@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 15)
+@Database(entities = [Expense::class, Warehouse::class, Delivery::class, Cycle::class, DayRecord::class, Medicine::class, DayNote::class], version = 16)
 @TypeConverters(Converters::class)
 abstract class PoultryDb : RoomDatabase() {
     abstract fun dao(): PoultryDao
@@ -612,7 +622,7 @@ abstract class PoultryDb : RoomDatabase() {
         @Volatile private var inst: PoultryDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c, PoultryDb::class.java, "poultry.db")
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
                 .fallbackToDestructiveMigrationFrom(1, 2, 3).build().also { inst = it }
         }
     }

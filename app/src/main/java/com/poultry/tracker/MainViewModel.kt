@@ -74,7 +74,8 @@ data class StockLine(
     val unit: String,
     val received: Double,
     val used: Double,
-    val perDay: Double?        // معدل الاستهلاك اليومي الأخير
+    val perDay: Double?,       // معدل الاستهلاك اليومي الأخير
+    val photos: List<String> = emptyList()   // صور الصنف (للأدوية)
 ) {
     val stock get() = received - used
     val daysLeft get() = perDay?.takeIf { it > 0 }?.let { (stock / it).coerceAtLeast(0.0) }
@@ -171,7 +172,8 @@ fun buildStock(w: Warehouse, c: Cycle?, allDays: List<DayWithMeds>, dels: List<D
         val used = allMeds[k]?.sumOf { it.consumed } ?: 0.0
         val recentUse = recent.sumOf { r -> r.meds.filter { key(it.name) == k }.sumOf { it.consumed } }
         lines += StockLine(StockKind.MEDICINE, ds.first().itemName.trim(), ds.first().unit,
-            ds.sumOf { it.quantity }, used,
+            ds.sumOf { it.quantity }, used, photos = ds.flatMap { it.photos }.distinct().filter { java.io.File(it).exists() },
+            perDay =
             if (recentUse > 0) recentUse / recent.size else null)
     }
     return lines
@@ -261,10 +263,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { Exporter.exportWarehouse(getApplication(), w) }
     }
 
-    fun addDelivery(kind: StockKind, name: String, qty: Double, unit: String, price: Double, note: String) = viewModelScope.launch {
+    fun addDelivery(kind: StockKind, name: String, qty: Double, unit: String, price: Double, note: String, photos: String? = null) = viewModelScope.launch {
         val w = state.value.warehouse ?: return@launch
         dao.insertDelivery(Delivery(warehouseId = w.id, epochDay = Dates.todayEpoch(), kind = kind,
-            itemName = name, quantity = qty, unit = unit, price = price, note = note, confirmed = Role.isOwner))
+            itemName = name, quantity = qty, unit = unit, price = price, note = note, confirmed = Role.isOwner, photoPath = photos))
     }
     fun deleteDelivery(d: Delivery) = viewModelScope.launch { dao.deleteDelivery(d) }
 

@@ -265,7 +265,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     delivering?.let { k ->
         DeliveryDialog(k, unit, s.medStock.map { tv(it.name) }, cityGas = s.warehouse?.cityGas == true,
             onDismiss = { delivering = null; shortMode = false },
-            onSave = { kind, name, q, un, p, n -> vm.addDelivery(kind, name, q, un, p, n); delivering = null; shortMode = false },
+            onSave = { kind, name, q, un, p, n, ph -> vm.addDelivery(kind, name, q, un, p, n, ph); delivering = null; shortMode = false },
             stock = s.stock, startShortage = shortMode)
     }
     if (pinOpen) PinDialog { pinOpen = false }
@@ -1190,10 +1190,25 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                     MedType.entries.forEach { t -> FilterChip(medType == t, { medType = t }, { Text(t.label) }) }
                 }
                 Field(tr("اسم الدواء", "Medicine name"), medName, { medName = it }, Icons.Rounded.Medication, Modifier.fillMaxWidth(), KeyboardType.Text)
-                if (s.medStock.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    s.medStock.forEach { m ->
-                        SuggestionChip({ medName = m.name; medUnit = m.unit }, { Text("${m.name} (${fmt(m.stock)} ${tv(m.unit)})") },
-                            icon = { Icon(Icons.Rounded.Inventory2, null, modifier = Modifier.size(16.dp)) })
+                if (s.medStock.isNotEmpty()) {
+                    Text(tr("اختر من مخزون المستودع", "Pick from warehouse stock"), fontSize = 13.sp, color = Purple, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        s.medStock.forEach { m ->
+                            val sel = medName.trim().equals(m.name, true)
+                            Surface(onClick = { medName = m.name; medUnit = m.unit }, shape = RoundedCornerShape(14.dp),
+                                color = if (sel) Purple.copy(.18f) else MaterialTheme.colorScheme.surfaceVariant,
+                                border = if (sel) androidx.compose.foundation.BorderStroke(2.dp, Purple) else null) {
+                                Column(Modifier.width(96.dp).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    if (m.photos.isNotEmpty()) PhotoThumb(m.photos.first(), 56.dp)
+                                    else Box(Modifier.size(56.dp).background(Purple.copy(.12f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Medication, null, tint = Purple)
+                                    }
+                                    Text(m.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    Text("${fmt(m.stock)} ${tv(m.unit)}", fontSize = 11.sp, color = if (m.stock <= 0) Red else Color.Gray)
+                                }
+                            }
+                        }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1378,10 +1393,14 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
                     color = Red, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             }
             s.stock.forEach { line ->
+                if (line.kind == StockKind.MEDICINE && line == s.medStock.first())
+                    Text(tr("الأدوية واللقاحات في المخزون (${s.medStock.size})", "Medicines & vaccines in stock (${s.medStock.size})"),
+                        fontWeight = FontWeight.Bold, color = Purple, modifier = Modifier.padding(top = 4.dp))
                 val icon = line.kind.icon(); val color = line.kind.color()
                 val qty = if (line.kind == StockKind.FEED) "${fmt(u.fromKg(line.stock))} ${u.short}" else "${fmt(line.stock)} ${tv(line.unit)}"
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(36.dp).background(color.copy(.12f), CircleShape), contentAlignment = Alignment.Center) {
+                    if (line.photos.isNotEmpty()) PhotoThumb(line.photos.first(), 44.dp)
+                    else Box(Modifier.size(36.dp).background(color.copy(.12f), CircleShape), contentAlignment = Alignment.Center) {
                         Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
@@ -1418,15 +1437,29 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
 }
 
 /** سطر دواء في توصيل متعدد */
-data class MedLine(val name: String, val qty: Double, val unit: String, val price: Double)
+data class MedLine(val name: String, val qty: Double, val unit: String, val price: Double, val photos: String? = null)
 
 /** تسجيل دفعة جديدة جلبها صاحب المستودع */
 @Composable
 private fun DeliveryDialog(
     startKind: StockKind, startUnit: FeedUnit, medNames: List<String>, cityGas: Boolean, onDismiss: () -> Unit,
-    onSave: (StockKind, String, Double, String, Double, String) -> Unit,
+    onSave: (StockKind, String, Double, String, Double, String, String?) -> Unit,
     stock: List<StockLine> = emptyList(), startShortage: Boolean = false
 ) {
+    // صور الدواء الجديد في التوصيل
+    val ctx = LocalContext.current
+    val dPhotos = remember { mutableStateListOf<String>() }
+    var pending by remember { mutableStateOf<File?>(null) }
+    val cam = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = pending
+        if (ok && f != null && f.length() > 0) dPhotos.add(f.absolutePath) else f?.delete()
+        pending = null
+    }
+    val takeDeliveryPhoto = {
+        val dir = File(ctx.filesDir, "photos").apply { mkdirs() }
+        val f = File(dir, "med_${System.currentTimeMillis()}.jpg"); pending = f
+        cam.launch(FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f))
+    }
     var kind by remember { mutableStateOf(startKind) }
     var shortage by remember { mutableStateOf(startShortage) }
     // توصيل عدة أدوية أو لقاحات دفعة واحدة: (الاسم، الكمية، الوحدة، الثمن)
@@ -1473,6 +1506,7 @@ private fun DeliveryDialog(
                                 Icon(Icons.Rounded.Medication, null, tint = Purple, modifier = Modifier.size(18.dp))
                                 Text("  ${it2.name}: ${fmt(it2.qty)} ${tv(it2.unit)}" + (if (it2.price > 0 && Role.isOwner) " · ${fmt(it2.price)} " + tr("دج", "DA") else ""),
                                     Modifier.weight(1f), fontSize = 14.sp)
+                                PhotoStrip(it2.photos.photoList(), 32.dp)
                                 IconButton({ medItems.remove(it2) }, Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, null, tint = Red, modifier = Modifier.size(16.dp)) }
                             }
                         }
@@ -1485,11 +1519,12 @@ private fun DeliveryDialog(
                             listOf("غ", "مل").forEach { un -> FilterChip(medUnit == un, { medUnit = un }, { Text(tv(un)) }) }
                         }
                         Text(tr("مثال: علبة 500 غ أو قارورة 1000 مل", "e.g. 500 g box or 1000 ml bottle"), color = Color.Gray, fontSize = 12.sp)
+                        if (!shortage) PhotoPicker(dPhotos, if (dPhotos.isEmpty()) tr("صورة الدواء", "Medicine photo") else tr("صورة أخرى", "Another photo")) { takeDeliveryPhoto() }
                         if (!shortage) OutlinedButton({
                             val q = qty.toDoubleOrNull() ?: 0.0
                             if (medName.isNotBlank() && q > 0) {
-                                medItems.add(MedLine(medName.trim(), q, medUnit, price.toDoubleOrNull() ?: 0.0))
-                                medName = ""; qty = ""; price = ""
+                                medItems.add(MedLine(medName.trim(), q, medUnit, price.toDoubleOrNull() ?: 0.0, dPhotos.toList().joinPhotos()))
+                                medName = ""; qty = ""; price = ""; dPhotos.clear()
                             }
                         }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                             Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp))
@@ -1519,18 +1554,18 @@ private fun DeliveryDialog(
                 if (shortage) { price = ""; if (!note.startsWith(tr("ناقص", "Shortage"))) note = (tr("ناقص ", "Shortage ") + note).trim() }
                 if (kind == StockKind.MEDICINE && !shortage && medItems.isNotEmpty()) {
                     // حفظ القائمة + الدواء المكتوب حالياً إن وُجد
-                    if (medName.isNotBlank() && q0 > 0) medItems.add(MedLine(medName.trim(), q0, medUnit, price.toDoubleOrNull() ?: 0.0))
+                    if (medName.isNotBlank() && q0 > 0) medItems.add(MedLine(medName.trim(), q0, medUnit, price.toDoubleOrNull() ?: 0.0, dPhotos.toList().joinPhotos()))
                     medItems.forEach { m ->
-                        onSave(kind, m.name, m.qty, m.unit, m.price.takeIf { it > 0 } ?: Prices.costOf(kind, m.name, m.qty), note.trim())
+                        onSave(kind, m.name, m.qty, m.unit, m.price.takeIf { it > 0 } ?: Prices.costOf(kind, m.name, m.qty), note.trim(), m.photos)
                     }
                     return@Button
                 }
                 if (q0 <= 0 || (kind == StockKind.MEDICINE && medName.isBlank())) return@Button
                 when (kind) {
-                    StockKind.FEED -> onSave(kind, "العلف", fu.toKg(q), "كغ", price.toDoubleOrNull() ?: Prices.costOf(kind, "", fu.toKg(q)).takeIf { !shortage } ?: 0.0, note.trim())
-                    StockKind.GAS -> onSave(kind, "اسطوانة غاز", q, "اسطوانة", price.toDoubleOrNull() ?: Prices.costOf(kind, "", q).takeIf { !shortage } ?: 0.0, note.trim())
-                    StockKind.LITTER, StockKind.STRAW -> onSave(kind, kind.arLabel, q, kind.unit, price.toDoubleOrNull() ?: Prices.costOf(kind, "", q).takeIf { !shortage } ?: 0.0, note.trim())
-                    StockKind.MEDICINE -> onSave(kind, medName.trim(), q, medUnit, price.toDoubleOrNull() ?: Prices.costOf(kind, medName, q).takeIf { !shortage } ?: 0.0, note.trim())
+                    StockKind.FEED -> onSave(kind, "العلف", fu.toKg(q), "كغ", price.toDoubleOrNull() ?: Prices.costOf(kind, "", fu.toKg(q)).takeIf { !shortage } ?: 0.0, note.trim(), null)
+                    StockKind.GAS -> onSave(kind, "اسطوانة غاز", q, "اسطوانة", price.toDoubleOrNull() ?: Prices.costOf(kind, "", q).takeIf { !shortage } ?: 0.0, note.trim(), null)
+                    StockKind.LITTER, StockKind.STRAW -> onSave(kind, kind.arLabel, q, kind.unit, price.toDoubleOrNull() ?: Prices.costOf(kind, "", q).takeIf { !shortage } ?: 0.0, note.trim(), null)
+                    StockKind.MEDICINE -> onSave(kind, medName.trim(), q, medUnit, price.toDoubleOrNull() ?: Prices.costOf(kind, medName, q).takeIf { !shortage } ?: 0.0, note.trim(), dPhotos.toList().joinPhotos().takeIf { !shortage })
                 }
             }, colors = if (shortage) ButtonDefaults.buttonColors(containerColor = Red) else ButtonDefaults.buttonColors()) {
                 Text(if (shortage) tr("حفظ الناقص", "Save shortage") else tr("حفظ التوصيل", "Save delivery"))

@@ -98,7 +98,8 @@ object DataTransfer {
         dao.deliveriesOnce(w.id).filter { full || it.quantity > 0 }.forEach { d ->
             dels.put(JSONObject().put("uid", d.uid).put("epochDay", d.epochDay).put("kind", d.kind.name)
                 .put("itemName", d.itemName).put("quantity", d.quantity).put("unit", d.unit)
-                .put("price", if (full) d.price else 0.0).put("note", d.note).put("confirmed", d.confirmed))
+                .put("price", if (full) d.price else 0.0).put("note", d.note).put("confirmed", d.confirmed)
+                .put("photos", photo(d.photoPath)))
         }
 
         return JSONObject().put("uid", w.uid).put("name", w.name).put("cityGas", w.cityGas)
@@ -337,7 +338,7 @@ object DataTransfer {
                 dao.insertDelivery(Delivery(warehouseId = w.id, epochDay = day, kind = kind, itemName = name,
                     quantity = q, unit = d.optString("unit"), price = price, note = d.optString("note"),
                     confirmed = !fromWorker && d.optBoolean("confirmed", true),
-                    uid = uid ?: java.util.UUID.randomUUID().toString()))
+                    uid = uid ?: java.util.UUID.randomUUID().toString(), photoPath = savePhotos(ctx, pkg, d)))
                 nDel++
             }
         }
@@ -387,7 +388,7 @@ object DataTransfer {
                     itemName = d.getString("itemName"), quantity = d.getDouble("quantity"), unit = d.optString("unit"),
                     price = d.optDouble("price", 0.0), note = d.optString("note"),
                     confirmed = d.optBoolean("confirmed", true),
-                    uid = d.str("uid") ?: java.util.UUID.randomUUID().toString()))
+                    uid = d.str("uid") ?: java.util.UUID.randomUUID().toString(), photoPath = savePhotos(ctx, pkg, d)))
                 nDel++
             }
         }
