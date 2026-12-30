@@ -269,6 +269,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             itemName = name, quantity = qty, unit = unit, price = price, note = note, confirmed = Role.isOwner, photoPath = photos))
     }
     fun deleteDelivery(d: Delivery) = viewModelScope.launch { dao.deleteDelivery(d) }
+    /** تعديل توصيل (صاحب العمل) */
+    fun updateDelivery(d: Delivery) = viewModelScope.launch { if (Role.isOwner) dao.updateDelivery(d) }
 
     /** صاحب العمل يؤكد توصيل العامل، ويصحّح الكمية إن كان أرسل غيرها */
     fun confirmDelivery(d: Delivery, realQty: Double) = viewModelScope.launch {

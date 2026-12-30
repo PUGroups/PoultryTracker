@@ -291,7 +291,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
             confirmButton = { TextButton({ importMsg = null }) { Text(tr("حسناً", "OK")) } })
     }
     if (historyOpen) DeliveriesDialog(s.deliveries, unit, onDismiss = { historyOpen = false }, onDelete = { vm.deleteDelivery(it) },
-        onConfirm = { d, q -> vm.confirmDelivery(d, q) })
+        onConfirm = { d, q -> vm.confirmDelivery(d, q) }, onEdit = { vm.updateDelivery(it) })
     if (restoreAsk) AlertDialog(onDismissRequest = { restoreAsk = false },
         icon = { Icon(Icons.Rounded.Warning, null, tint = Orange) },
         title = { Text(tr("استعادة نسخة احتياطية", "Restore backup")) },
@@ -1582,7 +1582,8 @@ private fun DeliveryDialog(
 /** سجل كل التوصيلات */
 @Composable
 private fun DeliveriesDialog(list: List<Delivery>, u: FeedUnit, onDismiss: () -> Unit, onDelete: (Delivery) -> Unit,
-                             onConfirm: (Delivery, Double) -> Unit) {
+                             onConfirm: (Delivery, Double) -> Unit, onEdit: (Delivery) -> Unit = {}) {
+    var editing by remember { mutableStateOf<Delivery?>(null) }
     var confirm by remember { mutableStateOf<Delivery?>(null) }
     var checking by remember { mutableStateOf<Delivery?>(null) }
     AlertDialog(
@@ -1604,6 +1605,7 @@ private fun DeliveriesDialog(list: List<Delivery>, u: FeedUnit, onDismiss: () ->
                             if (!dl.confirmed) Text(if (Role.isOwner) tr("سجّله العامل · بانتظار تأكيدك", "Recorded by worker · awaiting your confirmation") else tr("بانتظار تأكيد صاحب العمل", "Awaiting owner confirmation"),
                                 fontSize = 11.sp, color = Orange, fontWeight = FontWeight.SemiBold)
                         }
+                        if (Role.isOwner) IconButton({ editing = dl }) { Icon(Icons.Rounded.Edit, tr("تعديل", "Edit"), tint = Blue) }
                         if (!dl.confirmed && Role.isOwner) IconButton({ checking = dl }) { Icon(Icons.Rounded.FactCheck, tr("تأكيد", "Confirm"), tint = Orange) }
                         if (!Role.isOwner) Unit
                         else if (confirm == dl) TextButton({ onDelete(dl); confirm = null }) { Text(tr("تأكيد", "Confirm"), color = Red) }
@@ -1614,7 +1616,62 @@ private fun DeliveriesDialog(list: List<Delivery>, u: FeedUnit, onDismiss: () ->
         },
         confirmButton = { TextButton(onDismiss) { Text(tr("إغلاق", "Close")) } }
     )
+    editing?.let { dl -> EditDeliveryDialog(dl, u, onDismiss = { editing = null }) { onEdit(it); editing = null } }
     checking?.let { dl -> ConfirmDeliveryDialog(dl, u, onDismiss = { checking = null }) { q -> onConfirm(dl, q); checking = null } }
+}
+
+/** تعديل توصيل أو ناقص (صاحب العمل فقط): الكمية، الاسم، الثمن، الملاحظة، والصور */
+@Composable
+private fun EditDeliveryDialog(dl: Delivery, u: FeedUnit, onDismiss: () -> Unit, onSave: (Delivery) -> Unit) {
+    val isFeed = dl.kind == StockKind.FEED
+    val isMed = dl.kind == StockKind.MEDICINE
+    val negative = dl.quantity < 0
+    val abs = kotlin.math.abs(dl.quantity)
+    var qty by remember { mutableStateOf(fmt(if (isFeed) u.fromKg(abs) else abs)) }
+    var name by remember { mutableStateOf(dl.itemName) }
+    var unit by remember { mutableStateOf(dl.unit) }
+    var price by remember { mutableStateOf(if (dl.price > 0) fmt(dl.price) else "") }
+    var note by remember { mutableStateOf(dl.note) }
+    val photos = remember { mutableStateListOf<String>().apply { addAll(dl.photos) } }
+    val ctx = LocalContext.current
+    var pending by remember { mutableStateOf<File?>(null) }
+    val cam = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = pending
+        if (ok && f != null && f.length() > 0) photos.add(f.absolutePath) else f?.delete()
+        pending = null
+    }
+    AlertDialog(onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Edit, null, tint = Blue) },
+        title = { Text(if (negative) tr("تعديل الناقص", "Edit shortage") else tr("تعديل التوصيل", "Edit delivery")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${dl.kind.label} · ${Dates.format(dl.epochDay)}", fontWeight = FontWeight.Bold)
+                if (isMed) Field(tr("اسم الدواء", "Medicine name"), name, { name = it }, Icons.Rounded.Medication, Modifier.fillMaxWidth(), KeyboardType.Text)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Field(tr("الكمية", "Quantity") + " (${if (isFeed) u.short else tv(unit)})", qty, { qty = it }, dl.kind.icon(), Modifier.weight(1f), KeyboardType.Decimal)
+                    if (isMed) listOf("غ", "مل").forEach { un -> FilterChip(unit == un, { unit = un }, { Text(tv(un)) }) }
+                }
+                if (isFeed) BagButtons(u, qty) { qty = it }
+                if (!negative) Field(tr("الثمن (دج)", "Price (DA)"), price, { price = it }, Icons.Rounded.Payments, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+                Field(tr("ملاحظة", "Note"), note, { note = it }, Icons.Rounded.Notes, Modifier.fillMaxWidth(), KeyboardType.Text)
+                if (isMed) PhotoPicker(photos, if (photos.isEmpty()) tr("صورة الدواء", "Medicine photo") else tr("صورة أخرى", "Another photo")) {
+                    val dir = File(ctx.filesDir, "photos").apply { mkdirs() }
+                    val f = File(dir, "med_${System.currentTimeMillis()}.jpg"); pending = f
+                    cam.launch(FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f))
+                }
+            }
+        },
+        confirmButton = {
+            Button({
+                val q = qty.toDoubleOrNull() ?: return@Button
+                if (q <= 0 || (isMed && name.isBlank())) return@Button
+                val stored = if (isFeed) u.toKg(q) else q
+                onSave(dl.copy(itemName = if (isMed) name.trim() else dl.itemName, unit = if (isMed) unit else dl.unit,
+                    quantity = if (negative) -stored else stored, price = if (negative) 0.0 else price.toDoubleOrNull() ?: 0.0,
+                    note = note.trim(), photoPath = if (isMed) photos.toList().joinPhotos() else dl.photoPath))
+            }) { Text(tr("حفظ", "Save")) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } })
 }
 
 /** تأكيد توصيل العامل: يطابق صاحب العمل الكمية بما أرسله فعلاً */
