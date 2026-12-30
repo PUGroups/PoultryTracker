@@ -1180,6 +1180,24 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 }
 
                 Section(Icons.Rounded.Medication, tr("الأدوية", "Medicines"), Purple)
+                // نسخ أدوية الأمس: كل المعطيات (الاسم، النوع، المقدار، الماء، الملاحظة، الصور)
+                val yMeds = s.items.firstOrNull { it.dayNumber == item.dayNumber - 1 }?.record?.meds ?: emptyList()
+                if (yMeds.isNotEmpty()) OutlinedButton({
+                    yMeds.forEach { ym ->
+                        if (meds.none { it.name.trim().equals(ym.name.trim(), true) }) {
+                            val copied = ym.photos.mapIndexedNotNull { i, src ->
+                                runCatching {
+                                    val dst = File(File(ctx.filesDir, "photos").apply { mkdirs() }, "day_${System.currentTimeMillis()}_${ym.id}_$i.jpg")
+                                    File(src).copyTo(dst, overwrite = true); dst.absolutePath
+                                }.getOrNull()
+                            }
+                            meds.add(ym.copy(id = 0, dayId = d.id, photoPath = copied.joinPhotos()))
+                        }
+                    }
+                }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Rounded.ContentCopy, null, tint = Purple); Spacer(Modifier.width(6.dp))
+                    Text(tr("نسخ أدوية الأمس (${yMeds.size})", "Copy yesterday's medicines (${yMeds.size})"), color = Purple)
+                }
                 meds.toList().forEach { m ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (m.type == MedType.VACCINE) Icons.Rounded.Vaccines else Icons.Rounded.Medication, null, tint = Purple)
