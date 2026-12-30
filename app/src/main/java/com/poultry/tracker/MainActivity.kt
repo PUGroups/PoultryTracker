@@ -8,6 +8,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -1735,14 +1739,87 @@ private fun PhotoThumb(path: String, size: androidx.compose.ui.unit.Dp) {
         if (bmp != null) Image(bmp, tr("صورة الدواء", "Medicine photo"), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(Icons.Rounded.BrokenImage, null, tint = Purple)
     }
-    if (open) Dialog(onDismissRequest = { open = false }) {
-        val big = rememberBitmap(path, 1600)
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.Black)) {
-            big?.let { Image(it, tr("صورة الدواء", "Medicine photo"), Modifier.fillMaxWidth(), contentScale = ContentScale.Fit) }
-            IconButton({ open = false }, Modifier.align(Alignment.TopEnd)) { Icon(Icons.Rounded.Close, null, tint = Color.White) }
+    if (open) PhotoViewer(path) { open = false }
+}
+
+/** عارض الصورة: تكبير بإصبعين أو بضغطتين، سحب، وحفظ على الجهاز */
+@Composable
+private fun PhotoViewer(path: String, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    val doSave: () -> Unit = {
+        scope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { saveToGallery(ctx, path) }
+            msg = if (ok) tr("حُفظت الصورة في المعرض (Pictures/PoultryTracker)", "Saved to gallery (Pictures/PoultryTracker)")
+                else tr("تعذّر حفظ الصورة", "Could not save the photo")
+        }
+    }
+    // أندرويد 9 وما قبله يحتاج إذن التخزين
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) doSave() else msg = tr("يلزم إذن التخزين لحفظ الصورة", "Storage permission is needed to save the photo")
+    }
+    Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            val big = rememberBitmap(path, 2400)
+            big?.let {
+                Image(it, tr("صورة", "Photo"), Modifier.fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = {
+                            if (scale > 1.05f) { scale = 1f; offset = androidx.compose.ui.geometry.Offset.Zero } else scale = 2.5f
+                        })
+                    }
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 6f)
+                            offset = if (scale == 1f) androidx.compose.ui.geometry.Offset.Zero else offset + pan
+                        }
+                    }
+                    .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
+                    contentScale = ContentScale.Fit)
+            }
+            Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalIconButton({
+                    if (android.os.Build.VERSION.SDK_INT < 29 && ctx.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) perm.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    else doSave()
+                }) { Icon(Icons.Rounded.Download, tr("حفظ على الجهاز", "Save to device")) }
+                FilledTonalIconButton(onClose) { Icon(Icons.Rounded.Close, tr("إغلاق", "Close")) }
+            }
+            if (scale > 1.05f) Text("${fmt(Math.round(scale * 10) / 10.0)}×", color = Color.White,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)
+                    .background(Color.Black.copy(.5f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
+            msg?.let { m ->
+                LaunchedEffect(m) { kotlinx.coroutines.delay(2500); msg = null }
+                Text(m, color = Color.White, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 48.dp)
+                    .background(Color(0xCC000000), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp))
+            }
         }
     }
 }
+
+/** حفظ نسخة من الصورة في معرض الهاتف (Pictures/PoultryTracker) */
+private fun saveToGallery(ctx: android.content.Context, path: String): Boolean = runCatching {
+    val src = File(path); if (!src.exists()) return false
+    val name = "PoultryTracker_${System.currentTimeMillis()}.jpg"
+    if (android.os.Build.VERSION.SDK_INT >= 29) {
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/PoultryTracker")
+        }
+        val uri = ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        ctx.contentResolver.openOutputStream(uri)?.use { out -> src.inputStream().use { it.copyTo(out) } } ?: return false
+    } else {
+        @Suppress("DEPRECATION")
+        val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES), "PoultryTracker").apply { mkdirs() }
+        val dst = File(dir, name); src.copyTo(dst)
+        android.media.MediaScannerConnection.scanFile(ctx, arrayOf(dst.absolutePath), arrayOf("image/jpeg"), null)
+    }
+    true
+}.getOrDefault(false)
 
 /** تحميل الصورة مصغّرة لتوفير الذاكرة */
 @Composable
