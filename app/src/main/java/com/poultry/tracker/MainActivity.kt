@@ -281,7 +281,8 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
         onDismiss = { chickDialog = false }) { _, v -> vm.setChickCost(cycle, v); chickDialog = false }
     if (expenseDialog) AmountDialog(tr("مصروف إضافي (دج)", "Extra expense (DA)"), Icons.Rounded.ReceiptLong, 0.0, withTitle = true,
         onDismiss = { expenseDialog = false }) { t, v -> vm.addExpense(t, v); expenseDialog = false }
-    if (pricesOpen) PricesDialog(s.medStock.map { tv(it.name) }, onDismiss = { pricesOpen = false },
+    if (pricesOpen) PricesDialog((s.medStock.map { it.name } +
+            s.items.flatMap { it.record?.meds ?: emptyList() }.map { it.name.trim() }).distinctBy { it.lowercase() }, onDismiss = { pricesOpen = false },
         onApply = { importScope.launch { val n = DataTransfer.applyPrices(ctx); importMsg = tr("تم تسعير $n توصيل بلا ثمن", "Priced $n deliveries without price") } })
     importMsg?.let { m ->
         AlertDialog(onDismissRequest = { importMsg = null },
@@ -347,7 +348,11 @@ private fun PricesDialog(medNames: List<String>, onDismiss: () -> Unit, onApply:
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(tr("العامل لا يكتب الأثمان. ضع هنا ثمن الوحدة مرة واحدة، فيُحسب ثمن كل توصيل تلقائياً عند الاستيراد أو التسجيل.", "The worker does not enter prices. Set the unit price here once, and every delivery is priced automatically on import or entry."),
                     fontSize = 12.sp, color = Color.Gray)
+                if (medNames.isEmpty()) Text(tr("الأدوية تظهر هنا بعد تسجيل توصيل دواء أو استعماله في يوم.", "Medicines appear here after a medicine delivery or use is recorded."),
+                    fontSize = 12.sp, color = Purple)
                 rows.forEach { (k, n) ->
+                    if (k == StockKind.MEDICINE && n == medNames.first())
+                        Text(tr("الأدوية واللقاحات (${medNames.size})", "Medicines & vaccines (${medNames.size})"), fontWeight = FontWeight.Bold, color = Purple)
                     val id = "$k|$n"
                     Field((if (k == StockKind.MEDICINE) n else k.label) + " — " + Prices.unitLabel(k), values[id] ?: "",
                         { values[id] = it }, k.icon(), Modifier.fillMaxWidth(), KeyboardType.Decimal)
@@ -356,7 +361,9 @@ private fun PricesDialog(medNames: List<String>, onDismiss: () -> Unit, onApply:
         },
         confirmButton = {
             Button({
-                rows.forEach { (k, n) -> Prices.set(k, n, values["$k|$n"]?.toDoubleOrNull() ?: 0.0) }
+                rows.forEach { (k, n) ->
+                    if (k == StockKind.MEDICINE && n == medNames.first())
+                        Text(tr("الأدوية واللقاحات (${medNames.size})", "Medicines & vaccines (${medNames.size})"), fontWeight = FontWeight.Bold, color = Purple) Prices.set(k, n, values["$k|$n"]?.toDoubleOrNull() ?: 0.0) }
                 onApply(); onDismiss()
             }) { Text(tr("حفظ وتسعير التوصيلات", "Save and price deliveries")) }
         },
@@ -1374,7 +1381,10 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Inventory, null, tint = Brown)
-                Text(tr("  مخزون المستودع", "  Warehouse stock"), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                Text(tr("  مخزون المستودع", "  Warehouse stock"), fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
+            }
+            // الأزرار في سطر مستقل حتى لا تتداخل مع العنوان
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 if (Role.isOwner) TextButton(onPrices) { Icon(Icons.Rounded.Sell, null, modifier = Modifier.size(18.dp)); Text(tr(" الأسعار", " Prices")) }
                 if (Role.isOwner) TextButton(onShortage) { Icon(Icons.Rounded.RemoveCircle, null, tint = Red, modifier = Modifier.size(18.dp)); Text(tr(" ناقص", " Shortage"), color = Red) }
                 TextButton(onHistory) { Icon(Icons.Rounded.History, null, modifier = Modifier.size(18.dp)); Text(tr(" السجل", " Log")) }
