@@ -361,9 +361,7 @@ private fun PricesDialog(medNames: List<String>, onDismiss: () -> Unit, onApply:
         },
         confirmButton = {
             Button({
-                rows.forEach { (k, n) ->
-                    if (k == StockKind.MEDICINE && n == medNames.first())
-                        Text(tr("الأدوية واللقاحات (${medNames.size})", "Medicines & vaccines (${medNames.size})"), fontWeight = FontWeight.Bold, color = Purple) Prices.set(k, n, values["$k|$n"]?.toDoubleOrNull() ?: 0.0) }
+                rows.forEach { (k, n) -> Prices.set(k, n, values["$k|$n"]?.toDoubleOrNull() ?: 0.0) }
                 onApply(); onDismiss()
             }) { Text(tr("حفظ وتسعير التوصيلات", "Save and price deliveries")) }
         },
