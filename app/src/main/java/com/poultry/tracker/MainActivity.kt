@@ -1093,6 +1093,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
     var medName by remember { mutableStateOf("") }
     var medDose by remember { mutableStateOf("") }
     val medPhotos = remember { mutableStateListOf<String>() }
+    val autoPhotos = remember { mutableStateListOf<String>() }  // صور منسوخة من المخزون
     var editingMed by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
@@ -1204,7 +1205,18 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         s.medStock.forEach { m ->
                             val sel = medName.trim().equals(m.name, true)
-                            Surface(onClick = { medName = m.name; medUnit = m.unit }, shape = RoundedCornerShape(14.dp),
+                            Surface(onClick = {
+                                medName = m.name; medUnit = m.unit
+                                // نسخ صور الدواء من المخزون إلى صور دواء اليوم (نسخة مستقلة حتى لا تُحذف صور المخزون)
+                                autoPhotos.forEach { File(it).delete(); medPhotos.remove(it) }
+                                autoPhotos.clear()
+                                m.photos.forEachIndexed { i, src ->
+                                    runCatching {
+                                        val dst = File(File(ctx.filesDir, "photos").apply { mkdirs() }, "day_${System.currentTimeMillis()}_$i.jpg")
+                                        File(src).copyTo(dst, overwrite = true); medPhotos.add(dst.absolutePath); autoPhotos.add(dst.absolutePath)
+                                    }
+                                }
+                            }, shape = RoundedCornerShape(14.dp),
                                 color = if (sel) Purple.copy(.18f) else MaterialTheme.colorScheme.surfaceVariant,
                                 border = if (sel) androidx.compose.foundation.BorderStroke(2.dp, Purple) else null) {
                                 Column(Modifier.width(96.dp).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1252,7 +1264,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 OutlinedButton(onClick = {
                     if (medName.isNotBlank()) {
                         meds.add(preview.copy(dayId = d.id, name = medName.trim(), dose = medDose.trim(), unit = medUnit, photoPath = medPhotos.toList().joinPhotos()))
-                        medName = ""; medDose = ""; medAmount = ""; medWater = ""; medPhotos.clear(); editingMed = false
+                        medName = ""; medDose = ""; medAmount = ""; medWater = ""; medPhotos.clear(); autoPhotos.clear(); editingMed = false
                     }
                 }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                     Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(if (editingMed) tr("حفظ تعديل الدواء", "Save medicine changes") else tr("إضافة الدواء", "Add medicine"))
