@@ -172,7 +172,12 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
         // حركة الانتقال بين الأقسام: تلاشٍ وانزلاق خفيف، والرجوع لأعلى القسم
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         val fade = remember { androidx.compose.animation.core.Animatable(1f) }
+        // اتجاه الانزلاق: حسب ترتيب الأقسام، ومعكوس في العربية (من اليمين إلى اليسار)
+        var prevTab by remember { mutableIntStateOf(tab) }
+        var slideDir by remember { mutableFloatStateOf(0f) }
         LaunchedEffect(tab) {
+            slideDir = (if (tab > prevTab) 1f else if (tab < prevTab) -1f else 0f) * (if (Lang.en) 1f else -1f)
+            prevTab = tab
             listState.scrollToItem(0)
             fade.snapTo(0f)
             fade.animateTo(1f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -180,7 +185,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
         LazyColumn(
             Modifier.fillMaxSize().graphicsLayer {
                 alpha = fade.value
-                translationY = (1f - fade.value) * 24.dp.toPx()
+                translationX = (1f - fade.value) * slideDir * 80.dp.toPx()
             },
             state = listState,
             contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, if (showTabs) 110.dp else 32.dp),
