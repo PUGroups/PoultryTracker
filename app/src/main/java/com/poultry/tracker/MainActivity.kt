@@ -330,7 +330,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
 
 @Composable
 private fun WarehouseBar(s: UiState, onSelect: (Warehouse) -> Unit, onAdd: () -> Unit, onEdit: (Warehouse) -> Unit) =
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    FillFlow(perRow = 2, gap = 8.dp,
         verticalAlignment = Alignment.CenterVertically) {
         s.warehouses.forEach { w ->
             val sel = w.id == s.warehouse?.id
@@ -388,6 +388,33 @@ private fun PricesDialog(medNames: List<String>, onDismiss: () -> Unit, onApply:
             }) { Text(tr("حفظ وتسعير التوصيلات", "Save and price deliveries")) }
         },
         dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } })
+}
+
+/**
+ * شبكة أزرار مرتبة بدل السحب الأفقي: عدد ثابت في كل سطر بعرض متساوٍ،
+ * وما يبقى في السطر الأخير يتمدد ليملأ السطر كله.
+ */
+@Composable
+private fun FillFlow(perRow: Int, gap: androidx.compose.ui.unit.Dp = 8.dp, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content, Modifier.fillMaxWidth()) { measurables, constraints ->
+        val g = gap.roundToPx()
+        val total = constraints.maxWidth
+        val rows = measurables.chunked(perRow.coerceAtLeast(1))
+        val placed = rows.map { row ->
+            val w = ((total - g * (row.size - 1)) / row.size).coerceAtLeast(0)
+            row.map { it.measure(androidx.compose.ui.unit.Constraints(minWidth = w, maxWidth = w)) }
+        }
+        val height = placed.sumOf { r -> r.maxOf { it.height } } + g * (placed.size - 1).coerceAtLeast(0)
+        layout(total, height) {
+            var y = 0
+            placed.forEach { r ->
+                var x = 0
+                val h = r.maxOf { it.height }
+                r.forEach { pl -> pl.placeRelative(x, y + (h - pl.height) / 2); x += pl.width + g }
+                y += h + g
+            }
+        }
+    }
 }
 
 /** شريط التنقل السفلي البيضاوي: القسم المختار يتمدد بأيقونته واسمه، والباقي أيقونات */
@@ -523,7 +550,7 @@ private fun AmountDialog(title: String, icon: ImageVector, initial: Double, with
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (withTitle) {
                     Field(tr("البيان (كهرباء، نقل، ...)", "Description (electricity, transport, ...)"), t, { t = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FillFlow(perRow = 3, gap = 6.dp) {
                         listOf(tr("كهرباء", "Electricity"), tr("نقل", "Transport"), tr("ماء", "Water"), tr("طبيب بيطري", "Veterinarian"), tr("صيانة", "Maintenance"), tr("كراء", "Rent")).forEach { x -> SuggestionChip({ t = x }, { Text(x) }) }
                     }
                 }
@@ -866,7 +893,7 @@ private fun ExpansionDialog(w: Warehouse, current: Double?, currentGap: Double, 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(tr("اختر مرحلة أو اكتب الطول المشغول بعد نقل الحجاب.", "Choose a stage or enter the occupied length after moving the curtain."), fontSize = 13.sp, color = Color.Gray)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FillFlow(perRow = 2, gap = 6.dp) {
                     (1..w.stages).forEach { k ->
                         val v = Math.round(w.stageLength(k) * 10) / 10.0
                         FilterChip(l == v, { len = fmt(v) }, { Text(if (k == w.stages) tr("كامل ${fmt(v)} م", "Full ${fmt(v)} m") else tr("مرحلة $k: ${fmt(v)} م", "Stage $k: ${fmt(v)} m")) })
@@ -880,7 +907,7 @@ private fun ExpansionDialog(w: Warehouse, current: Double?, currentGap: Double, 
                         leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null, tint = Brown, modifier = Modifier.size(18.dp)) })
                 }
                 Text(tr("المسافة بين الحجاب 1 والحجاب 2", "Gap between curtain 1 and curtain 2"), fontWeight = FontWeight.SemiBold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FillFlow(perRow = 3, gap = 6.dp) {
                     listOf(1.0, 1.5, 2.0, 2.5, 3.0).forEach { v ->
                         FilterChip(g == v, { gapTxt = fmt(v) }, { Text(tr("${fmt(v)} م", "${fmt(v)} m")) })
                     }
@@ -951,7 +978,7 @@ private fun StartCycleCard(onStart: (String, Int, Int, Breed) -> Unit, onCancel:
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field(tr("اسم الدورة", "Cycle name"), name, { name = it }, Icons.Rounded.Label, Modifier.fillMaxWidth(), KeyboardType.Text)
                 Text(tr("السلالة", "Breed"), fontWeight = FontWeight.Bold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FillFlow(perRow = 2, gap = 6.dp) {
                     Breed.entries.forEach { b ->
                         FilterChip(breed == b, { breed = b }, { Text(b.label) },
                             leadingIcon = { Icon(if (b.isTurkey) Icons.Rounded.Egg else Icons.Rounded.EggAlt, null, modifier = Modifier.size(18.dp)) })
@@ -1280,7 +1307,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 Field(tr("اسم الدواء", "Medicine name"), medName, { medName = it }, Icons.Rounded.Medication, Modifier.fillMaxWidth(), KeyboardType.Text)
                 if (s.medStock.isNotEmpty()) {
                     Text(tr("اختر من مخزون المستودع", "Pick from warehouse stock"), fontSize = 13.sp, color = Purple, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FillFlow(perRow = 3, gap = 8.dp) {
                         s.medStock.forEach { m ->
                             val sel = medName.trim().equals(m.name, true)
                             Surface(onClick = {
@@ -1297,7 +1324,7 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                             }, shape = RoundedCornerShape(14.dp),
                                 color = if (sel) Purple.copy(.18f) else MaterialTheme.colorScheme.surfaceVariant,
                                 border = if (sel) androidx.compose.foundation.BorderStroke(2.dp, Purple) else null) {
-                                Column(Modifier.width(96.dp).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     if (m.photos.isNotEmpty()) PhotoThumb(m.photos.first(), 56.dp)
                                     else Box(Modifier.size(56.dp).background(Purple.copy(.12f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                                         Icon(Icons.Rounded.Medication, null, tint = Purple)
@@ -1363,20 +1390,41 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                         IconButton({ notes.remove(n) }) { Icon(Icons.Rounded.Close, null, tint = Red) }
                     }
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FillFlow(perRow = 2, gap = 6.dp) {
                     NoteKind.entries.forEach { k ->
                         FilterChip(noteKind == k, { noteKind = k; noteTitle = "" }, { Text(k.label) },
                             leadingIcon = { Icon(k.icon(), null, tint = k.color(), modifier = Modifier.size(18.dp)) })
                     }
                 }
                 val presets = when (noteKind) { NoteKind.DISEASE -> DISEASES; NoteKind.CLEANING -> CLEANING_TYPES; else -> emptyList() }
-                if (presets.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (presets.isNotEmpty()) FillFlow(perRow = 2, gap = 6.dp) {
                     presets.forEach { p -> SuggestionChip({ noteTitle = p }, { Text(p) }) }
                 }
                 when (noteKind) {
-                    NoteKind.DISEASE -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NoteKind.DISEASE -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Field(tr("اسم المرض", "Disease name"), noteTitle, { noteTitle = it }, Icons.Rounded.Coronavirus, Modifier.weight(1.4f), KeyboardType.Text)
                         Field(tr("المصابة", "Affected"), noteCount, { noteCount = it }, Icons.Rounded.Pets, Modifier.weight(1f))
+                    }
+                        diseaseInfo(noteTitle)?.let { info ->
+                            Column(Modifier.fillMaxWidth().background(Red.copy(.07f), RoundedCornerShape(14.dp)).padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Info, null, tint = Red, modifier = Modifier.size(18.dp))
+                                    Text("  " + info.name, fontWeight = FontWeight.Bold, color = Red)
+                                }
+                                Text(tr("الأعراض", "Symptoms"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(info.symptoms, fontSize = 13.sp)
+                                Text(tr("العلاج (فصيلة الدواء)", "Treatment (drug class)"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(info.treatment, fontSize = 13.sp)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.MedicalServices, null, tint = Orange, modifier = Modifier.size(16.dp))
+                                    Text(tr("  معلومة عامة فقط: التشخيص والدواء والجرعة عند الطبيب البيطري.",
+                                        "  General information only: diagnosis, medicine and dose are for the vet to decide."),
+                                        fontSize = 12.sp, color = Orange, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
                     }
                     NoteKind.CLEANING -> Field(tr("نوع التنظيف", "Cleaning type"), noteTitle, { noteTitle = it }, Icons.Rounded.CleaningServices, Modifier.fillMaxWidth(), KeyboardType.Text)
                     NoteKind.LITTER, NoteKind.STRAW -> {
@@ -1472,7 +1520,7 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
                 Text(tr("  مخزون المستودع", "  Warehouse stock"), fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
             }
             // الأزرار في سطر مستقل حتى لا تتداخل مع العنوان
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            FillFlow(perRow = 3, gap = 8.dp) {
                 if (Role.isOwner) TextButton(onPrices) { Icon(Icons.Rounded.Sell, null, modifier = Modifier.size(18.dp)); Text(tr(" الأسعار", " Prices")) }
                 if (Role.isOwner) TextButton(onShortage) { Icon(Icons.Rounded.RemoveCircle, null, tint = Red, modifier = Modifier.size(18.dp)); Text(tr(" ناقص", " Shortage"), color = Red) }
                 TextButton(onHistory) { Icon(Icons.Rounded.History, null, modifier = Modifier.size(18.dp)); Text(tr(" السجل", " Log")) }
@@ -1515,13 +1563,12 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
                 }
             }
             Text(tr("تسجيل توصيل", "Record delivery"), fontSize = 13.sp, color = Color.Gray)
-            StockKind.entries.filter { it != StockKind.GAS || s.warehouse?.cityGas != true }.chunked(3).forEach { rowKinds ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowKinds.forEach { k ->
+            FillFlow(perRow = 3, gap = 8.dp) {
+                StockKind.entries.filter { it != StockKind.GAS || s.warehouse?.cityGas != true }.forEach { k ->
                     val icon = k.icon(); val color = k.color()
-                    Surface(onClick = { onDeliver(k) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp),
+                    Surface(onClick = { onDeliver(k) }, shape = RoundedCornerShape(16.dp),
                         color = color.copy(.12f)) {
-                        Column(Modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(icon, null, tint = color, modifier = Modifier.size(28.dp))
                             Spacer(Modifier.height(4.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1530,8 +1577,6 @@ private fun StockCard(s: UiState, u: FeedUnit, onDeliver: (StockKind) -> Unit, o
                             }
                         }
                     }
-                }
-                repeat(3 - rowKinds.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -1587,7 +1632,7 @@ private fun DeliveryDialog(
                 }
                 if (shortage) Text(tr("علف أو دواء أو اسطوانات أو تبن أو نجارة ناقصة عن الحساب. يُخصم من المخزون ويظهر عند المراجعة.", "Feed, medicine, cylinders, straw or shavings short of the records. Deducted from stock and shown at review."),
                     fontSize = 12.sp, color = Color.Gray)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FillFlow(perRow = 3, gap = 6.dp) {
                     StockKind.entries.filter { it != StockKind.GAS || !cityGas }.forEach { k ->
                         FilterChip(kind == k, { kind = k }, { Text(k.label) })
                     }
@@ -1613,7 +1658,7 @@ private fun DeliveryDialog(
                             }
                         }
                         Field(tr("اسم الدواء", "Medicine name"), medName, { medName = it }, Icons.Rounded.Medication, Modifier.fillMaxWidth(), KeyboardType.Text)
-                        if (medNames.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (medNames.isNotEmpty()) FillFlow(perRow = 2, gap = 6.dp) {
                             medNames.forEach { n -> SuggestionChip({ medName = n }, { Text(n) }) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2056,7 +2101,7 @@ enum class FeedUnit(private val ar: String, private val en: String, private val 
 
 @Composable
 private fun UnitSelector(selected: FeedUnit, onSelect: (FeedUnit) -> Unit) =
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
+    FillFlow(perRow = 3, gap = 6.dp,
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Scale, null, tint = Brown, modifier = Modifier.size(20.dp))
         FeedUnit.entries.forEach { fu ->

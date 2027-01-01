@@ -290,8 +290,73 @@ enum class NoteKind(private val ar: String, private val en: String) {
     val label get() = tr(ar, en)
 }
 
-val DISEASES get() = listOf(tr("نيوكاسل", "Newcastle"), tr("كوكسيديا", "Coccidiosis"), tr("غامبورو", "Gumboro"), tr("التهاب الشعب الهوائية", "Infectious bronchitis"), tr("زكام تنفسي (CRD)", "Respiratory (CRD)"),
-    tr("إسهال", "Diarrhea"), tr("كوليرا الطيور", "Fowl cholera"), tr("التهاب الأمعاء", "Enteritis"), tr("كساح / ضعف الأرجل", "Rickets / leg weakness"), tr("إجهاد حراري", "Heat stress"))
+/**
+ * معلومات عامة عن المرض: الأعراض الشائعة وفصيلة العلاج التي يقررها البيطري.
+ * لا تحدد دواءً بعينه ولا جرعة: التشخيص والعلاج عند الطبيب البيطري.
+ */
+class DiseaseInfo(val ar: String, val en: String, private val symAr: String, private val symEn: String,
+                  private val treatAr: String, private val treatEn: String) {
+    val name get() = tr(ar, en)
+    val symptoms get() = tr(symAr, symEn)
+    val treatment get() = tr(treatAr, treatEn)
+    fun matches(title: String) = title.trim().equals(ar, true) || title.trim().equals(en, true)
+}
+
+val DISEASE_INFO = listOf(
+    DiseaseInfo("نيوكاسل", "Newcastle",
+        "صعوبة تنفس وسعال، التواء الرقبة ورعشة أو شلل، إسهال أخضر، خمول وقلة أكل، ونفوق مفاجئ قد يكون مرتفعاً.",
+        "Breathing difficulty and coughing, twisted neck, tremors or paralysis, green diarrhea, lethargy and low appetite, and sudden, possibly high, mortality.",
+        "مرض فيروسي ليس له علاج مباشر. الوقاية باللقاح. يمكن استشارة البيطري في الفيتامينات والمكملات والأملاح لدعم الطيور، ومضاد حيوي ضد العدوى البكتيرية المصاحبة إن لزم. يُعزل المصاب ويُبلَّغ البيطري فوراً.",
+        "Viral disease with no direct cure. Prevention is by vaccination. Ask the vet about vitamins, supplements and electrolytes for support, and an antibiotic for secondary bacterial infection if needed. Isolate sick birds and call the vet immediately."),
+    DiseaseInfo("كوكسيديا", "Coccidiosis",
+        "إسهال مائي أو مدمم، ريش منفوش وانكماش، خمول وقلة أكل، تأخر النمو، وتزداد مع الفرشة المبللة.",
+        "Watery or bloody diarrhea, ruffled feathers and huddling, lethargy and low appetite, poor growth; worse with wet litter.",
+        "مرض طفيلي. استشر البيطري في مضادات الكوكسيديا، مع فيتامينات (خاصة A و K) وأملاح لتعويض السوائل. جفّف الفرشة وغيّر المبللة.",
+        "Parasitic disease. Ask the vet about anticoccidial drugs, plus vitamins (especially A and K) and electrolytes. Keep litter dry and replace wet litter."),
+    DiseaseInfo("غامبورو", "Gumboro",
+        "خمول مفاجئ، ريش منفوش، إسهال أبيض مائي، نقر حول فتحة المجمع، ارتجاف، غالباً بين 3 و6 أسابيع، ويُضعف المناعة.",
+        "Sudden lethargy, ruffled feathers, white watery diarrhea, vent pecking, trembling, usually at 3–6 weeks; weakens immunity.",
+        "مرض فيروسي ليس له علاج مباشر. الوقاية باللقاح. استشر البيطري في الفيتامينات والأملاح والمكملات لدعم الطيور، ومضاد حيوي إن ظهرت عدوى بكتيرية مصاحبة.",
+        "Viral disease with no direct cure. Prevention is by vaccination. Ask the vet about vitamins, electrolytes and supplements for support, and an antibiotic if a secondary bacterial infection appears."),
+    DiseaseInfo("التهاب الشعب الهوائية", "Infectious bronchitis",
+        "سعال وعطس وخرخرة، إفرازات من الأنف ودموع، تنفس من الفم، تجمع الطيور قرب مصدر الحرارة، وقلة أكل.",
+        "Coughing, sneezing and rales, nasal discharge and watery eyes, open-mouth breathing, birds crowding near heat, low appetite.",
+        "مرض فيروسي ليس له علاج مباشر. الوقاية باللقاح. استشر البيطري في الفيتامينات والمكملات، ومضاد حيوي ضد العدوى البكتيرية المصاحبة إن لزم. حسّن التهوية وحافظ على الحرارة المناسبة.",
+        "Viral disease with no direct cure. Prevention is by vaccination. Ask the vet about vitamins and supplements, and an antibiotic for secondary bacterial infection if needed. Improve ventilation and keep the right temperature."),
+    DiseaseInfo("زكام تنفسي (CRD)", "Respiratory (CRD)",
+        "عطس وخرخرة مزمنة، إفرازات أنفية، تورم حول العينين، بطء النمو، ويزداد مع سوء التهوية والأمونيا.",
+        "Chronic sneezing and rales, nasal discharge, swelling around the eyes, slow growth; worse with poor ventilation and ammonia.",
+        "مرض بكتيري (ميكوبلازما). استشر البيطري في المضاد الحيوي المناسب، مع فيتامينات ومكملات. حسّن التهوية وقلّل الأمونيا.",
+        "Bacterial disease (mycoplasma). Ask the vet about a suitable antibiotic, plus vitamins and supplements. Improve ventilation and reduce ammonia."),
+    DiseaseInfo("إسهال", "Diarrhea",
+        "فضلات مائية أو بلون غير طبيعي، فرشة مبللة، اتساخ الريش حول المجمع، عطش زائد أو خمول.",
+        "Watery or abnormally colored droppings, wet litter, soiled vent feathers, excessive thirst or lethargy.",
+        "عَرَض له أسباب كثيرة (بكتيرية، طفيلية، غذائية، حرارة). استشر البيطري لمعرفة السبب: قد يحتاج مضاداً حيوياً أو مضاد كوكسيديا، مع أملاح ومكملات (بروبيوتيك). تأكد من نظافة الماء والعلف.",
+        "A symptom with many causes (bacterial, parasitic, feed, heat). Ask the vet for the cause: it may need an antibiotic or anticoccidial, plus electrolytes and supplements (probiotics). Check water and feed hygiene."),
+    DiseaseInfo("كوليرا الطيور", "Fowl cholera",
+        "نفوق مفاجئ، حمى وخمول، إسهال أخضر أو أصفر، تورم الدلايات والمفاصل، ولون أزرق للعرف.",
+        "Sudden deaths, fever and lethargy, green or yellow diarrhea, swollen wattles and joints, bluish comb.",
+        "مرض بكتيري. استشر البيطري في المضاد الحيوي المناسب، مع فيتامينات وأملاح. اعزل المصاب ونظّف وعقّم.",
+        "Bacterial disease. Ask the vet about a suitable antibiotic, plus vitamins and electrolytes. Isolate sick birds, clean and disinfect."),
+    DiseaseInfo("التهاب الأمعاء", "Enteritis",
+        "إسهال، فضلات بها علف غير مهضوم، خمول، ريش منفوش، قلة أكل، ونفوق مفاجئ أحياناً.",
+        "Diarrhea, undigested feed in droppings, lethargy, ruffled feathers, low appetite, sometimes sudden deaths.",
+        "غالباً بكتيري. استشر البيطري في المضاد الحيوي المناسب، مع مكملات (بروبيوتيك) وأملاح. حافظ على جفاف الفرشة.",
+        "Often bacterial. Ask the vet about a suitable antibiotic, plus supplements (probiotics) and electrolytes. Keep litter dry."),
+    DiseaseInfo("كساح / ضعف الأرجل", "Rickets / leg weakness",
+        "عرج وصعوبة مشي، جلوس كثير، أرجل ملتوية أو عظام لينة، تأخر النمو.",
+        "Lameness and difficulty walking, sitting a lot, bent legs or soft bones, poor growth.",
+        "غالباً نقص غذائي. استشر البيطري في الفيتامينات (خاصة D3) ومكملات الكالسيوم والفوسفور، وراجع جودة العلف.",
+        "Often nutritional. Ask the vet about vitamins (especially D3) and calcium and phosphorus supplements, and check feed quality."),
+    DiseaseInfo("إجهاد حراري", "Heat stress",
+        "لهاث وتنفس من الفم، فتح الأجنحة، شرب كثير وأكل قليل، خمول، ونفوق في ساعات الحر.",
+        "Panting and open-mouth breathing, wings held out, drinking a lot and eating little, lethargy, deaths during hot hours.",
+        "ليس مرضاً معدياً. شغّل المبردات والتهوية، ووفّر ماءً بارداً. استشر البيطري في الأملاح والفيتامينات (مثل فيتامين C) والمكملات، وتجنّب إطعام الطيور في ساعات الحر.",
+        "Not infectious. Run coolers and ventilation and provide cool water. Ask the vet about electrolytes, vitamins (such as vitamin C) and supplements, and avoid feeding during hot hours."),
+)
+
+val DISEASES get() = DISEASE_INFO.map { it.name }
+fun diseaseInfo(title: String) = DISEASE_INFO.firstOrNull { it.matches(title) }
 val CLEANING_TYPES get() = listOf(tr("تنظيف المشارب", "Drinkers cleaning"), tr("تنظيف المعالف", "Feeders cleaning"), tr("تعقيم", "Disinfection"), tr("تهوية", "Ventilation"), tr("إزالة الفرشة المبللة", "Wet litter removal"), tr("تنظيف شامل", "Full cleaning"))
 
 /** ملاحظة يومية: مرض، ملاحظة على الطيور، تنظيف، أو إضافة نجارة */
