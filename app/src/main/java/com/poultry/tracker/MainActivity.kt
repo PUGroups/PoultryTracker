@@ -171,16 +171,18 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
       Box(Modifier.fillMaxSize().padding(pad)) {
         // حركة الانتقال بين الأقسام: تلاشٍ وانزلاق خفيف، والرجوع لأعلى القسم
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-        val fade = remember { androidx.compose.animation.core.Animatable(1f) }
-        // اتجاه الانزلاق: حسب ترتيب الأقسام، ومعكوس في العربية (من اليمين إلى اليسار)
+        // تُنشأ الحركة مع تغيّر القسم في نفس الإطار، فيبدأ المحتوى الجديد مخفياً دون ومضة
         var prevTab by remember { mutableIntStateOf(tab) }
-        var slideDir by remember { mutableFloatStateOf(0f) }
+        val slideDir = remember(tab) {
+            (if (tab > prevTab) 1f else if (tab < prevTab) -1f else 0f) * (if (Lang.en) 1f else -1f)
+        }
+        val fade = remember(tab) { androidx.compose.animation.core.Animatable(if (tab == prevTab) 1f else 0f) }
         LaunchedEffect(tab) {
-            slideDir = (if (tab > prevTab) 1f else if (tab < prevTab) -1f else 0f) * (if (Lang.en) 1f else -1f)
-            prevTab = tab
-            listState.scrollToItem(0)
-            fade.snapTo(0f)
-            fade.animateTo(1f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            if (tab != prevTab) {
+                prevTab = tab
+                listState.scrollToItem(0)
+                fade.animateTo(1f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            }
         }
         LazyColumn(
             Modifier.fillMaxSize().graphicsLayer {
