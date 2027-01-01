@@ -1415,6 +1415,19 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                                 }
                                 Text(tr("الأعراض", "Symptoms"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 Text(info.symptoms, fontSize = 13.sp)
+                                if (info.colors.isNotEmpty()) {
+                                    Text(tr("لون الفضلات ودلالته المحتملة", "Dropping color and possible meaning"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    info.colors.forEach { dc ->
+                                        Row(verticalAlignment = Alignment.Top) {
+                                            Box(Modifier.padding(top = 3.dp).size(14.dp).background(Color(dc.argb), CircleShape)
+                                                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(.25f), CircleShape))
+                                            Column(Modifier.padding(start = 8.dp)) {
+                                                Text(dc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                                Text(dc.meaning, fontSize = 12.sp)
+                                            }
+                                        }
+                                    }
+                                }
                                 Text(tr("العلاج (فصيلة الدواء)", "Treatment (drug class)"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 Text(info.treatment, fontSize = 13.sp)
                                 Row(verticalAlignment = Alignment.CenterVertically) {

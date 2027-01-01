@@ -294,8 +294,14 @@ enum class NoteKind(private val ar: String, private val en: String) {
  * معلومات عامة عن المرض: الأعراض الشائعة وفصيلة العلاج التي يقررها البيطري.
  * لا تحدد دواءً بعينه ولا جرعة: التشخيص والعلاج عند الطبيب البيطري.
  */
+/** لون الفضلات ودلالته المحتملة */
+class DroppingColor(val argb: Long, private val ar: String, private val en: String, private val meanAr: String, private val meanEn: String) {
+    val name get() = tr(ar, en)
+    val meaning get() = tr(meanAr, meanEn)
+}
+
 class DiseaseInfo(val ar: String, val en: String, private val symAr: String, private val symEn: String,
-                  private val treatAr: String, private val treatEn: String) {
+                  private val treatAr: String, private val treatEn: String, val colors: List<DroppingColor> = emptyList()) {
     val name get() = tr(ar, en)
     val symptoms get() = tr(symAr, symEn)
     val treatment get() = tr(treatAr, treatEn)
@@ -332,7 +338,30 @@ val DISEASE_INFO = listOf(
         "فضلات مائية أو بلون غير طبيعي، فرشة مبللة، اتساخ الريش حول المجمع، عطش زائد أو خمول.",
         "Watery or abnormally colored droppings, wet litter, soiled vent feathers, excessive thirst or lethargy.",
         "عَرَض له أسباب كثيرة (بكتيرية، طفيلية، غذائية، حرارة). استشر البيطري لمعرفة السبب: قد يحتاج مضاداً حيوياً أو مضاد كوكسيديا، مع أملاح ومكملات (بروبيوتيك). تأكد من نظافة الماء والعلف.",
-        "A symptom with many causes (bacterial, parasitic, feed, heat). Ask the vet for the cause: it may need an antibiotic or anticoccidial, plus electrolytes and supplements (probiotics). Check water and feed hygiene."),
+        "A symptom with many causes (bacterial, parasitic, feed, heat). Ask the vet for the cause: it may need an antibiotic or anticoccidial, plus electrolytes and supplements (probiotics). Check water and feed hygiene.",
+        listOf(
+            DroppingColor(0xFF2E7D32, "أخضر", "Green",
+                "قد يدل على نيوكاسل أو كوليرا الطيور، أو أن الطائر لا يأكل (العصارة الصفراوية). إذا صاحبته أعراض تنفسية أو عصبية فاستدعِ البيطري فوراً.",
+                "May indicate Newcastle or fowl cholera, or that the bird is not eating (bile). With respiratory or nervous signs, call the vet immediately."),
+            DroppingColor(0xFFE0E0E0, "أبيض مائي أو طباشيري", "White, watery or chalky",
+                "قد يدل على غامبورو، أو الإسهال الأبيض (سالمونيلا) في الكتاكيت الصغيرة، أو مشاكل الكلى وقلة الشرب.",
+                "May indicate Gumboro, pullorum (salmonella) in young chicks, or kidney problems and low water intake."),
+            DroppingColor(0xFFC62828, "أحمر أو مدمم", "Red or bloody",
+                "غالباً كوكسيديا، وقد يكون التهاب أمعاء نخري. يحتاج تدخلاً سريعاً من البيطري.",
+                "Usually coccidiosis, possibly necrotic enteritis. Needs quick attention from the vet."),
+            DroppingColor(0xFFF9A825, "أصفر أو رغوي", "Yellow or foamy",
+                "قد يدل على التهاب الأمعاء أو نوع من الكوكسيديا، وفي الديك الرومي قد يدل الأصفر الكبريتي على مرض الرأس الأسود.",
+                "May indicate enteritis or a type of coccidiosis; in turkeys, sulfur-yellow may indicate blackhead disease."),
+            DroppingColor(0xFFE65100, "برتقالي أو بني مخاطي", "Orange or brown with mucus",
+                "قد يدل على التهاب الأمعاء أو الكوكسيديا، أو تساقط بطانة الأمعاء.",
+                "May indicate enteritis or coccidiosis, or shedding of the intestinal lining."),
+            DroppingColor(0xFF8D6E63, "فيه علف غير مهضوم", "Undigested feed",
+                "قد يدل على التهاب الأمعاء أو سوء الهضم، أو تغيير مفاجئ في العلف.",
+                "May indicate enteritis or poor digestion, or a sudden feed change."),
+            DroppingColor(0xFF90CAF9, "مائي شفاف", "Clear and watery",
+                "غالباً من الحر وكثرة الشرب، أو زيادة الملح في العلف. راجع الحرارة والتهوية.",
+                "Often from heat and drinking a lot, or too much salt in feed. Check temperature and ventilation."),
+        )),
     DiseaseInfo("كوليرا الطيور", "Fowl cholera",
         "نفوق مفاجئ، حمى وخمول، إسهال أخضر أو أصفر، تورم الدلايات والمفاصل، ولون أزرق للعرف.",
         "Sudden deaths, fever and lethargy, green or yellow diarrhea, swollen wattles and joints, bluish comb.",
