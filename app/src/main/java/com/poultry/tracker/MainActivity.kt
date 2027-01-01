@@ -165,10 +165,13 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     var expansionOpen by remember { mutableStateOf(false) }
     var expenseDialog by remember { mutableStateOf(false) }
 
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    val showTabs = s.warehouse != null && cycle != null && !starting
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
+      Box(Modifier.fillMaxSize().padding(pad)) {
         LazyColumn(
-            Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 32.dp),
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, if (showTabs) 110.dp else 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item { RoleBar(onClick = { pinOpen = true }, onSettings = { settingsOpen = true }) }
@@ -192,15 +195,15 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                     vm.startCycle(n, Dates.todayEpoch() - (age - 1), birds, br); starting = false
                 }, onCancel = if (cycle != null) ({ starting = false }) else null) }
             } else {
-                item { Header(s, unit) { drinkerOpen = true } }
-                if (cycle.isActive && (s.warehouse?.length ?: 0.0) > 0) item { BroodingCard(s) { expansionOpen = true } }
-                item { UnitSelector(unit, setUnit) }
-                item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }, onPrices = { pricesOpen = true }) }
-                if (Role.isOwner && s.result != null) item {
+                if (tab == 0) item { Header(s, unit) { drinkerOpen = true } }
+                if (tab == 0 && cycle.isActive && (s.warehouse?.length ?: 0.0) > 0) item { BroodingCard(s) { expansionOpen = true } }
+                if (tab == 1) item { UnitSelector(unit, setUnit) }
+                if (tab == 1) item { StockCard(s, unit, onDeliver = { delivering = it }, onHistory = { historyOpen = true }, onShortage = { shortMode = true; delivering = StockKind.FEED }, onPrices = { pricesOpen = true }) }
+                if (tab == 2 && Role.isOwner && s.result != null) item {
                     ResultCard(s, onChick = { chickDialog = true }, onAddExpense = { expenseDialog = true },
                         onDeleteExpense = { vm.deleteExpense(it) }, onPrices = { pricesOpen = true })
                 }
-                item {
+                if (tab == 2) item {
                     if (cycle.isActive && !Role.isOwner) Row(
                         Modifier.fillMaxWidth().background(Green.copy(.1f), RoundedCornerShape(16.dp)).padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -213,7 +216,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                         Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text(tr("بدء تربية جديدة", "Start new cycle"))
                     }
                 }
-                item {
+                if (tab == 3) item {
                     val scope = rememberCoroutineScope()
                     Text(if (Role.isOwner) tr("تصدير سيرورة عمل «${s.warehouse!!.name}»", "Export \"${s.warehouse!!.name}\" work log") else tr("إرسال سجل «${s.warehouse!!.name}» لصاحب العمل (ملف محمي برمزه)", "Send \"${s.warehouse!!.name}\" log to the owner (file protected by owner code)"),
                         fontSize = 13.sp, color = Color.Gray)
@@ -253,12 +256,14 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
                         }
                     }
                 }
-                items(s.items, key = { it.dayNumber }) { d ->
+                if (tab == 0) items(s.items, key = { it.dayNumber }) { d ->
                     DayCard(d, unit, s.warehouse?.cityGas == true, isToday = cycle.isActive && d.dayNumber == cycle.age,
                         drinkerDay = cycle.drinkerSwitchDay, locked = !Role.canEditDay(d.dayNumber, cycle.age) || (!cycle.isActive && !Role.isOwner), onClick = { if (Role.isOwner || (cycle.isActive && Role.canEditDay(d.dayNumber, cycle.age))) editing = d })
                 }
             }
         }
+        if (showTabs) PillNavBar(tab, Modifier.align(Alignment.BottomCenter)) { tab = it }
+      }
     }
 
     whDialog?.let { w ->
@@ -366,6 +371,37 @@ private fun PricesDialog(medNames: List<String>, onDismiss: () -> Unit, onApply:
             }) { Text(tr("حفظ وتسعير التوصيلات", "Save and price deliveries")) }
         },
         dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } })
+}
+
+/** شريط التنقل السفلي البيضاوي: القسم المختار يتمدد بأيقونته واسمه، والباقي أيقونات */
+@Composable
+private fun PillNavBar(selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+    val tabs = listOf(
+        Icons.Rounded.CalendarMonth to tr("الأيام", "Days"),
+        Icons.Rounded.Inventory to tr("المخزون", "Stock"),
+        Icons.Rounded.Analytics to tr("النتائج", "Results"),
+        Icons.Rounded.IosShare to tr("التصدير", "Export"))
+    Surface(modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(40.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = .96f),
+        shadowElevation = 10.dp, tonalElevation = 3.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(.08f))) {
+        Row(Modifier.padding(6.dp).height(60.dp), verticalAlignment = Alignment.CenterVertically) {
+            tabs.forEachIndexed { i, (icon, label) ->
+                val sel = i == selected
+                val w by androidx.compose.animation.core.animateFloatAsState(if (sel) 2.2f else 1f, label = "tab")
+                Box(Modifier.weight(w).fillMaxHeight().clip(RoundedCornerShape(32.dp))
+                    .background(if (sel) MaterialTheme.colorScheme.primary else Color.Transparent)
+                    .clickable { onSelect(i) }, contentAlignment = Alignment.Center) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(icon, label, tint = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(.7f),
+                            modifier = Modifier.size(26.dp))
+                        if (sel) Text(" $label", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** شريط الوضع الحالي: العامل أو صاحب العمل */
