@@ -1393,13 +1393,40 @@ private fun EditSheet(cycle: Cycle, item: DayItem, startUnit: FeedUnit, s: UiSta
                 }
                 FillFlow(perRow = 2, gap = 6.dp) {
                     NoteKind.entries.forEach { k ->
-                        FilterChip(noteKind == k, { noteKind = k; noteTitle = "" }, { Text(k.label) },
-                            leadingIcon = { Icon(k.icon(), null, tint = k.color(), modifier = Modifier.size(18.dp)) })
+                        val on = noteKind == k
+                        FilterChip(on, { noteKind = k; noteTitle = "" }, { Text(k.label) },
+                            leadingIcon = { Icon(k.icon(), null, tint = k.color(), modifier = Modifier.size(18.dp)) },
+                            shape = RoundedCornerShape(50),
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = k.color().copy(.18f)),
+                            border = FilterChipDefaults.filterChipBorder(true, on,
+                                borderColor = k.color().copy(.55f), selectedBorderColor = k.color(),
+                                borderWidth = 1.dp, selectedBorderWidth = 1.5.dp))
                     }
                 }
                 val presets = when (noteKind) { NoteKind.DISEASE -> DISEASES; NoteKind.CLEANING -> CLEANING_TYPES; else -> emptyList() }
-                if (presets.isNotEmpty()) FillFlow(perRow = 2, gap = 6.dp) {
-                    presets.forEach { p -> SuggestionChip({ noteTitle = p }, { Text(p) }) }
+                if (presets.isNotEmpty()) {
+                    val pc = noteKind.color()
+                    Column(Modifier.fillMaxWidth().background(pc.copy(.06f), RoundedCornerShape(18.dp)).padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Lightbulb, null, tint = pc, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr("اقتراحات", "Suggestions"), style = MaterialTheme.typography.labelLarge, color = pc)
+                        }
+                        FillFlow(perRow = 2, gap = 6.dp) {
+                            presets.forEach { p ->
+                                val on = noteTitle == p
+                                Surface(onClick = { noteTitle = p }, shape = RoundedCornerShape(50),
+                                    color = if (on) pc.copy(.2f) else Color.Transparent,
+                                    border = androidx.compose.foundation.BorderStroke(if (on) 1.5.dp else 1.dp, pc.copy(if (on) 1f else .45f))) {
+                                    Text(p, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
                 }
                 when (noteKind) {
                     NoteKind.DISEASE -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
