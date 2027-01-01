@@ -330,8 +330,7 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
 
 @Composable
 private fun WarehouseBar(s: UiState, onSelect: (Warehouse) -> Unit, onAdd: () -> Unit, onEdit: (Warehouse) -> Unit) =
-    FillFlow(perRow = 2, gap = 8.dp,
-        verticalAlignment = Alignment.CenterVertically) {
+    FillFlow(perRow = 2, gap = 8.dp) {
         s.warehouses.forEach { w ->
             val sel = w.id == s.warehouse?.id
             val age = s.activeAges[w.id]
@@ -2114,9 +2113,7 @@ enum class FeedUnit(private val ar: String, private val en: String, private val 
 
 @Composable
 private fun UnitSelector(selected: FeedUnit, onSelect: (FeedUnit) -> Unit) =
-    FillFlow(perRow = 3, gap = 6.dp,
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.Scale, null, tint = Brown, modifier = Modifier.size(20.dp))
+    FillFlow(perRow = 3, gap = 6.dp) {
         FeedUnit.entries.forEach { fu ->
             FilterChip(selected == fu, { onSelect(fu) }, { Text(fu.label) })
         }
