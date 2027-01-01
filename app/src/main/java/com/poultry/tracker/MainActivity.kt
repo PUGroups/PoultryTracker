@@ -169,8 +169,20 @@ fun HomeScreen(vm: MainViewModel = viewModel()) {
     val showTabs = s.warehouse != null && cycle != null && !starting
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
       Box(Modifier.fillMaxSize().padding(pad)) {
+        // حركة الانتقال بين الأقسام: تلاشٍ وانزلاق خفيف، والرجوع لأعلى القسم
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val fade = remember { androidx.compose.animation.core.Animatable(1f) }
+        LaunchedEffect(tab) {
+            listState.scrollToItem(0)
+            fade.snapTo(0f)
+            fade.animateTo(1f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = fade.value
+                translationY = (1f - fade.value) * 24.dp.toPx()
+            },
+            state = listState,
             contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, if (showTabs) 110.dp else 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -386,17 +398,24 @@ private fun PillNavBar(selected: Int, modifier: Modifier = Modifier, onSelect: (
         shadowElevation = 10.dp, tonalElevation = 3.dp,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(.08f))) {
         Row(Modifier.padding(6.dp).height(60.dp), verticalAlignment = Alignment.CenterVertically) {
+            val spring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.8f, stiffness = 380f)
             tabs.forEachIndexed { i, (icon, label) ->
                 val sel = i == selected
-                val w by androidx.compose.animation.core.animateFloatAsState(if (sel) 2.2f else 1f, label = "tab")
-                Box(Modifier.weight(w).fillMaxHeight().clip(RoundedCornerShape(32.dp))
-                    .background(if (sel) MaterialTheme.colorScheme.primary else Color.Transparent)
-                    .clickable { onSelect(i) }, contentAlignment = Alignment.Center) {
+                val w by androidx.compose.animation.core.animateFloatAsState(if (sel) 2.4f else 1f, spring, label = "w")
+                val bg by androidx.compose.animation.animateColorAsState(
+                    if (sel) MaterialTheme.colorScheme.primary else Color.Transparent, androidx.compose.animation.core.tween(280), label = "bg")
+                val fg by androidx.compose.animation.animateColorAsState(
+                    if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(.7f), androidx.compose.animation.core.tween(280), label = "fg")
+                Box(Modifier.weight(w).fillMaxHeight().clip(RoundedCornerShape(32.dp)).background(bg)
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onSelect(i) },
+                    contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, label, tint = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(.7f),
-                            modifier = Modifier.size(26.dp))
-                        if (sel) Text(" $label", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp, maxLines = 1)
+                        Icon(icon, label, tint = fg, modifier = Modifier.size(26.dp))
+                        androidx.compose.animation.AnimatedVisibility(sel,
+                            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, 80)) + androidx.compose.animation.expandHorizontally(),
+                            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) + androidx.compose.animation.shrinkHorizontally()) {
+                            Text(" $label", color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }
